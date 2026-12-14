@@ -327,9 +327,14 @@
     $('time').textContent = S.timeMode === 'bars' ? fmtBars(S.play.pos) + ' / ' + fmtBars(tot) : fmtTime(S.play.pos) + ' / ' + fmtTime(tot);
   }
   const status = t => { $('status').textContent = t; };
+  let busyT = 0;
   function busy(text, p) {
     $('busy').hidden = text == null;
-    if (text != null) { $('busyText').textContent = text; $('busyBar').style.width = Math.round((p || 0) * 100) + '%'; }
+    clearTimeout(busyT); $('busyX').hidden = true;
+    if (text != null) {
+      $('busyText').textContent = text; $('busyBar').style.width = Math.round((p || 0) * 100) + '%';
+      busyT = setTimeout(() => { $('busyX').hidden = false; }, 15000);     // never trap anyone behind a stuck screen
+    }
   }
 
   // ---------- render worker ----------
@@ -485,6 +490,9 @@
     pause();
     busy('Reading the beat (key, tempo)…', 0.5);
     await new Promise(r => setTimeout(r, 30));
+    try { readBeat(buf, name, bytes); } finally { busy(null); }
+  }
+  function readBeat(buf, name, bytes) {
     const mono = toMono(buf);
     const head = mono.subarray(0, Math.min(mono.length, buf.sampleRate * 90));
     S.beat = { buffer: buf, name, bytes, keys: D.keysFromChroma(D.chromaFromAudio(head, buf.sampleRate)).slice(0, 6), bpm: D.detectTempo(head, buf.sampleRate) };
@@ -1597,8 +1605,11 @@
     if (st) { try { o = JSON.parse(st); notes = applyState(o); } catch (_) {} }
     if (b && b.bytes) { try { await decodeBeat(b.bytes, b.name); if (o && o.tempo) S.tempo = o.tempo; if (o) { S.vStart = o.vStart || 0; S.bStart = o.bStart || 0; } } catch (_) {} }
     renderStack(); renderPresets(); syncAll();
-    if (v && v.x && v.x.length && v.sr === S.ctx.sampleRate) { loadVocal(v.x, v.sr, v.name, notes && notes.length ? notes : null); addTake(v.x, v.sr, v.name, S.vStart); }
-    else { editor.fit(); showTime(); }
+    if (v && v.x && v.x.length) {
+      if (v.sr === S.ctx.sampleRate) loadVocal(v.x, v.sr, v.name, notes && notes.length ? notes : null);
+      else { v.x = resample(v.x, v.sr, S.ctx.sampleRate); v.sr = S.ctx.sampleRate; loadVocal(v.x, v.sr, v.name); }   // audio output changed rate (e.g. Bluetooth headphones)
+      addTake(v.x, v.sr, v.name, S.vStart);
+    } else { busy(null); $('empty').hidden = !!S.beat; editor.fit(); showTime(); }
     status('Picked up where you left off.');
   }
   async function newSession() {
@@ -1854,6 +1865,7 @@
   $('popExport').addEventListener('click', e => { const k = e.target.dataset.x; if (k) exportAudio(k); });
   $('btnHelp').addEventListener('click', e => { e.stopPropagation(); $('help').hidden = false; });
   $('helpClose').addEventListener('click', () => { $('help').hidden = true; });
+  $('busyX').addEventListener('click', () => { busy(null); status('Loading screen closed. If something is missing, load the file again.'); });
   $('micHelpClose').addEventListener('click', () => { $('micHelp').hidden = true; });
   $('help').addEventListener('click', e => { if (e.target.id === 'help') $('help').hidden = true; });
 
