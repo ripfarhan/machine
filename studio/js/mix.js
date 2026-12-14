@@ -1,7 +1,8 @@
 /* Machine Studio — the vocal chain and master bus, built from stock Web Audio nodes so the same
    graph runs live and inside an OfflineAudioContext for export.
-   vocal in -> gate/rider automation -> low cut -> de-esser -> EQ -> compressor -> saturation
-            -> dry + delay send + reverb send -> fader/pan -> master -> limiter -> out
+   vocal in -> gate/rider automation -> low cut -> de-esser -> EQ -> compressor -> saturation -> filter
+            -> dry + width (micro-shift) + delay send + reverb send (returns ducked while singing)
+            -> fader/pan -> master -> limiter -> out
    beat in  -> latency-matching delay -> fader ---------------^                                   */
 (function () {
   'use strict';
@@ -16,11 +17,14 @@
       deess: { on: true, freq: 6200, thresh: -30, ratio: 6 },
       eq: { on: true, lowF: 180, lowG: 0, mudF: 320, mudG: -2, presF: 3800, presG: 2, airF: 11000, airG: 3 },
       comp: { on: true, thresh: -22, ratio: 3.5, attack: 6, release: 140, makeup: 4 },
-      sat: { on: false, drive: 0.25 },
-      delay: { on: true, time: 340, sync: 'off', fb: 0.28, tone: 3600, wide: true, level: -18 },
-      reverb: { on: true, type: 'plate', decay: 1.6, pre: 25, tone: 7000, level: -15 },
-      vocal: { level: 0, pan: 0 },
-      beat: { level: -4 },
+      sat: { on: false, drive: 0.25, mode: 'tape' },
+      filter: { on: false, lo: 20, hi: 20000, res: 0 },
+      width: { on: false, amt: 0.4 },
+      delay: { on: true, time: 340, sync: 'off', fb: 0.28, tone: 3600, wide: true, level: -18, duck: 0 },
+      reverb: { on: true, type: 'plate', decay: 1.6, pre: 25, tone: 7000, level: -15, duck: 0 },
+      vocal: { level: 0, pan: 0, mute: false, solo: false },   // the vocal bus: lead + stack, after the chain
+      lead: { level: 0, mute: false, solo: false },             // the lead alone, before the chain
+      beat: { level: -4, mute: false, solo: false },
       master: { level: 0, limit: true }
     };
   }
@@ -69,11 +73,23 @@
     return buf;
   }
 
-  function satCurve(drive, on) {
-    const n = 2049, c = new Float32Array(n), k = 1 + 7 * drive;
+  /* Saturation curves. tape: symmetric tanh (odd harmonics, soft). tube: asymmetric, adds even
+     harmonics (warmer). fuzz: hard clip after heavy gain. crush: amplitude quantised (bit-crush).
+     Small-signal gain is pulled back so switching on does not just make it louder. */
+  function satCurve(drive, on, mode) {
+    const n = 4097, c = new Float32Array(n), k = 1 + 7 * drive;
+    const norm = Math.pow(Math.tanh(k) / k, 0.7);
+    const bits = Math.round(12 - 9 * drive), q = Math.pow(2, bits - 1);
     for (let i = 0; i < n; i++) {
       const x = i / (n - 1) * 2 - 1;
-      c[i] = on ? Math.tanh(k * x) / Math.tanh(k) * Math.pow(Math.tanh(k) / k, 0.7) : x;
+      let y = x;
+      if (on) {
+        if (mode === 'tube') { const b = 0.18 * drive; y = (Math.tanh(k * (x + b)) - Math.tanh(k * b)) / Math.tanh(k) * norm; }
+        else if (mode === 'fuzz') { const kk = 1 + 30 * drive * drive + 3 * drive; y = Math.max(-1, Math.min(1, kk * x)) * 0.92 * Math.pow(1 / kk, 0.55); }
+        else if (mode === 'crush') { y = Math.round(x * q) / q; }
+        else y = Math.tanh(k * x) / Math.tanh(k) * norm;
+      }
+      c[i] = y;
     }
     return c;
   }
@@ -106,13 +122,24 @@
     const eqLow = BQ('lowshelf', 180), eqMud = BQ('peaking', 320, 1.1), eqPres = BQ('peaking', 3800, 0.9), eqAir = BQ('highshelf', 11000);
     const comp = DC(), compTrim = G();
     const sat = ctx.createWaveShaper(); sat.curve = satCurve(0, false);
-    const dry = G(), fader = G(), pan = ctx.createStereoPanner();
+    const fLo = BQ('highpass', 20, BW), fHi = BQ('lowpass', 20000, BW);
+    const dry = G(), fader = G(), pan = ctx.createStereoPanner(), mute = G();
+    // width: two short modulated delays panned apart (the micro-shift doubling trick)
+    const wSend = G(0), wL = DL(0.05, 0.0115), wR = DL(0.05, 0.0157), wPL = ctx.createStereoPanner(), wPR = ctx.createStereoPanner();
+    const lfoL = ctx.createOscillator(), lfoR = ctx.createOscillator(), lfoGL = G(0.0009), lfoGR = G(0.0011);
+    lfoL.frequency.value = 0.47; lfoR.frequency.value = 0.61; lfoR.type = 'triangle';
+    lfoL.connect(lfoGL); lfoGL.connect(wL.delayTime); lfoR.connect(lfoGR); lfoGR.connect(wR.delayTime);
+    lfoL.start(0); lfoR.start(0);
+    wPL.pan.value = -1; wPR.pan.value = 1;
+    const dDuck = G(), rDuck = G();
     // delay: two cross-fed lines (ping-pong)
     const dSend = G(0), dIn = G(), dL = DL(2.5, 0.34), dR = DL(2.5, 0.34), dToneL = BQ('lowpass', 3600, BW), dToneR = BQ('lowpass', 3600, BW);
     const dFbL = G(0.3), dFbR = G(0.3), dPanL = ctx.createStereoPanner(), dPanR = ctx.createStereoPanner(), dHp = BQ('highpass', 180, BW);
     // reverb
     const rSend = G(0), rPre = DL(0.5, 0.025), conv = ctx.createConvolver(), rOut = G(1.6);
     const beatIn = G(), beatDelay = DL(0.2, lat.chain), beatGain = G();
+    const meterVocal = ctx.createAnalyser(), meterBeat = ctx.createAnalyser();
+    meterVocal.fftSize = meterBeat.fftSize = 1024;
     const master = G(), limiter = DC(), limTrim = G(), clip = ctx.createWaveShaper(), out = G();
     clip.curve = clipCurve();
     const preClip = G(0.5), postClip = G(1);                // waveshaper input is -1..1, feed it half scale
@@ -121,15 +148,16 @@
     hpf2.connect(lo1); lo1.connect(lo2); lo2.connect(loDelay); loDelay.connect(deSum);
     hpf2.connect(hi1); hi1.connect(hi2); hi2.connect(deComp); deComp.connect(deComp2); deComp2.connect(deSum);
     deSum.connect(eqLow); eqLow.connect(eqMud); eqMud.connect(eqPres); eqPres.connect(eqAir);
-    eqAir.connect(comp); comp.connect(compTrim); compTrim.connect(sat); sat.connect(dry);
+    eqAir.connect(comp); comp.connect(compTrim); compTrim.connect(sat); sat.connect(fLo); fLo.connect(fHi); fHi.connect(dry);
     dry.connect(fader);
+    dry.connect(wSend); wSend.connect(wL); wSend.connect(wR); wL.connect(wPL); wR.connect(wPR); wPL.connect(fader); wPR.connect(fader);
     dry.connect(dSend); dSend.connect(dHp); dHp.connect(dIn); dIn.connect(dL);
     dL.connect(dToneL); dToneL.connect(dPanL); dToneL.connect(dFbL); dFbL.connect(dR);
     dR.connect(dToneR); dToneR.connect(dPanR); dToneR.connect(dFbR); dFbR.connect(dL);
-    dPanL.connect(fader); dPanR.connect(fader);
-    dry.connect(rSend); rSend.connect(rPre); rPre.connect(conv); conv.connect(rOut); rOut.connect(fader);
-    fader.connect(pan); pan.connect(master);
-    beatIn.connect(beatDelay); beatDelay.connect(beatGain); beatGain.connect(master);
+    dPanL.connect(dDuck); dPanR.connect(dDuck); dDuck.connect(fader);
+    dry.connect(rSend); rSend.connect(rPre); rPre.connect(conv); conv.connect(rOut); rOut.connect(rDuck); rDuck.connect(fader);
+    fader.connect(pan); pan.connect(mute); mute.connect(master); mute.connect(meterVocal);
+    beatIn.connect(beatDelay); beatDelay.connect(beatGain); beatGain.connect(master); beatGain.connect(meterBeat);
     master.connect(limiter); limiter.connect(limTrim); limTrim.connect(preClip); preClip.connect(clip); clip.connect(postClip); postClip.connect(out);
 
     let irKey = '';
@@ -138,7 +166,7 @@
       if (offline) param.value = v;
       else param.setTargetAtTime(v, ctx.currentTime, tc || 0.02);
     };
-    const eqNodes = [hpf, hpf2, eqLow, eqMud, eqPres, eqAir];
+    const eqNodes = [hpf, hpf2, eqLow, eqMud, eqPres, eqAir, fLo, fHi];
 
     function apply(m, env) {
       env = env || {};
@@ -158,8 +186,12 @@
       comp.threshold.value = cThr; comp.ratio.value = cRat; comp.knee.value = knee;
       comp.attack.value = c.attack / 1000; comp.release.value = c.release / 1000;
       set(compTrim.gain, dbToLin(c.on ? c.makeup : 0) / compAutoMakeup(cThr, knee, cRat));
-      const sk = (m.sat.on ? 'y' : 'n') + m.sat.drive.toFixed(3);
-      if (sat._k !== sk) { sat._k = sk; sat.curve = satCurve(m.sat.drive, m.sat.on); }
+      const sk = (m.sat.on ? 'y' : 'n') + m.sat.drive.toFixed(3) + (m.sat.mode || 'tape');
+      if (sat._k !== sk) { sat._k = sk; sat.curve = satCurve(m.sat.drive, m.sat.on, m.sat.mode); }
+      const fl = m.filter, fOn = fl.on;
+      set(fLo.frequency, fOn ? fl.lo : 10); set(fHi.frequency, fOn ? fl.hi : 22000);
+      fLo.Q.value = fHi.Q.value = fOn ? BW + (fl.res || 0) : BW;
+      set(wSend.gain, m.width.on ? m.width.amt * 0.7 : 0);
       const d = m.delay;
       let dt = d.time / 1000;
       if (d.sync !== 'off' && env.bpm) dt = 60 / env.bpm * SYNC[d.sync];
@@ -173,7 +205,9 @@
       if (key !== irKey) { irKey = key; conv.buffer = makeIR(ctx, r.type, r.decay, r.tone); }
       set(rPre.delayTime, r.pre / 1000); set(rSend.gain, r.on ? dbToLin(r.level) : 0);
       set(fader.gain, dbToLin(m.vocal.level)); set(pan.pan, m.vocal.pan);
-      set(beatGain.gain, dbToLin(m.beat.level));
+      const mu = env.mute || {};
+      set(mute.gain, mu.vocal ? 0 : 1);
+      set(beatGain.gain, mu.beat ? 0 : dbToLin(m.beat.level));
       set(master.gain, dbToLin(m.master.level));
       const lOn = m.master.limit;
       limiter.threshold.value = lOn ? -3 : 0; limiter.ratio.value = lOn ? 20 : 1; limiter.knee.value = 0;
@@ -187,7 +221,7 @@
       for (const n of eqNodes) { n.getFrequencyResponse(freqs, mag, ph); for (let i = 0; i < tot.length; i++) tot[i] += 20 * Math.log10(Math.max(mag[i], 1e-6)); }
       return tot;
     }
-    return { vocalIn, beatIn, out, gate, comp, deComp, limiter, apply, eqResponse };
+    return { vocalIn, beatIn, out, gate, dDuck, rDuck, comp, deComp, limiter, apply, eqResponse, meterVocal, meterBeat };
   }
 
   /* Measure the look-ahead of the browser's compressor and of the whole vocal chain by pushing an
@@ -205,7 +239,7 @@
     try {
       comp = await peakAt((off, src) => { const c = off.createDynamicsCompressor(); c.threshold.value = 0; c.ratio.value = 1; c.knee.value = 0; src.connect(c); c.connect(off.destination); });
       const neutral = defaults();
-      for (const k of ['gate', 'rider', 'hpf', 'deess', 'eq', 'comp', 'sat', 'delay', 'reverb']) neutral[k].on = false;
+      for (const k of ['gate', 'rider', 'hpf', 'deess', 'eq', 'comp', 'sat', 'filter', 'width', 'delay', 'reverb']) neutral[k].on = false;
       neutral.master.limit = false; neutral.beat.level = 0;
       // the beat path is given zero compensation here, so its peak shows the limiter alone
       const lim = await peakAt((off, src) => { const ch = create(off, { comp, chain: 0 }); ch.apply(neutral); src.connect(ch.beatIn); ch.out.connect(off.destination); });
@@ -220,11 +254,12 @@
   function eqCurve(m, freqs) {
     if (!eqCtx) {
       eqCtx = new OfflineAudioContext(1, 1, 44100);
-      eqN = ['highpass', 'highpass', 'lowshelf', 'peaking', 'peaking', 'highshelf'].map(t => { const b = eqCtx.createBiquadFilter(); b.type = t; return b; });
+      eqN = ['highpass', 'highpass', 'lowshelf', 'peaking', 'peaking', 'highshelf', 'highpass', 'lowpass'].map(t => { const b = eqCtx.createBiquadFilter(); b.type = t; return b; });
       eqN[0].Q.value = eqN[1].Q.value = -3.0103; eqN[3].Q.value = 1.1; eqN[4].Q.value = 0.9;
     }
-    const e = m.eq, on = e.on ? 1 : 0, hp = m.hpf.on ? m.hpf.freq : 10;
-    const vals = [[hp, 0], [hp, 0], [e.lowF, e.lowG * on], [e.mudF, e.mudG * on], [e.presF, e.presG * on], [e.airF, e.airG * on]];
+    const e = m.eq, on = e.on ? 1 : 0, hp = m.hpf.on ? m.hpf.freq : 10, fl = m.filter || { on: false };
+    eqN[6].Q.value = eqN[7].Q.value = -3.0103 + (fl.on ? fl.res || 0 : 0);
+    const vals = [[hp, 0], [hp, 0], [e.lowF, e.lowG * on], [e.mudF, e.mudG * on], [e.presF, e.presG * on], [e.airF, e.airG * on], [fl.on ? fl.lo : 10, 0], [fl.on ? fl.hi : 22000, 0]];
     const mag = new Float32Array(freqs.length), ph = new Float32Array(freqs.length), tot = new Float32Array(freqs.length);
     eqN.forEach((n, i) => {
       n.frequency.value = vals[i][0]; n.gain.value = vals[i][1];
@@ -234,5 +269,7 @@
     return tot;
   }
 
-  window.MachineMix = { defaults, create, measure, compAutoMakeup, eqCurve, SYNC };
+  const root = typeof self !== 'undefined' ? self : globalThis;
+  root.MachineMix = { defaults, create, measure, compAutoMakeup, eqCurve, SYNC };
+  if (typeof module !== 'undefined' && module.exports) module.exports = root.MachineMix;
 })();

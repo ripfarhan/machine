@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   const D = window.MachineDSP;
-  const KEYW = 50, OVH = 38, RULH = 20;
+  const KEYW = 50, OVH = 38, RULH = 20, LANEH = 22;
   const C = {
     bg: '#0b0810', rowIn: '#17121e', rowOut: '#0f0b14', rowRoot: '#1f1626', line: '#241c2d', lineC: '#3a2f47',
     text: '#a296ad', dim: '#6f6579', fg: '#f2ecf5', hot: '#ff3d8b', cyan: '#41e6ff', lime: '#b6ff00', amber: '#ffb53d'
@@ -13,7 +13,7 @@
     const g = canvas.getContext('2d'), view = S.view;
     let W = 0, H = 0, dpr = 1, drag = null, hover = null;
 
-    const rollTop = () => OVH + RULH;
+    const laneTop = OVH + RULH, rollTop = () => OVH + RULH + 2 * LANEH;
     const X = t => KEYW + (t - view.t0) * view.pps;
     const TT = x => view.t0 + (x - KEYW) / view.pps;
     const Y = m => H - (m - view.p0) * view.ppst;
@@ -74,10 +74,17 @@
         g.fillRect(KEYW, y1, W - KEYW, y2 - y1);
         g.fillStyle = ((m % 12) + 12) % 12 === 0 ? C.lineC : C.line; g.fillRect(KEYW, y2 - 0.5, W - KEYW, 1);
       }
-      // vertical time lines
-      const step = tickStep();
-      g.fillStyle = C.line;
-      for (let t = Math.ceil(view.t0 / step) * step; t < TT(W); t += step) g.fillRect(Math.round(X(t)) - 0.5, top, 1, H - top);
+      // vertical grid: bars and beats, or seconds
+      const step = tickStep(), bars = barsMode();
+      if (bars) {
+        const b = api.spb(), o = api.gridOrigin(), sub = b * view.pps >= 14 ? 1 : 4;
+        for (let k = Math.ceil((TT(KEYW) - o) / b / sub) * sub; o + k * b < TT(W); k += sub) {
+          g.fillStyle = k % 4 === 0 ? C.lineC : C.line; g.fillRect(Math.round(X(o + k * b)) - 0.5, top, 1, H - top);
+        }
+      } else {
+        g.fillStyle = C.line;
+        for (let t = Math.ceil(view.t0 / step) * step; t < TT(W); t += step) g.fillRect(Math.round(X(t)) - 0.5, top, 1, H - top);
+      }
       g.restore();
 
       g.save(); g.beginPath(); g.rect(KEYW, top, W - KEYW, H - top); g.clip();
@@ -168,15 +175,60 @@
       g.fillStyle = C.line; g.fillRect(0, OVH + RULH - 1, W, 1);
       if (S.loop) { g.fillStyle = 'rgba(182,255,0,.35)'; g.fillRect(Math.max(KEYW, X(S.loop.a)), OVH + 2, X(S.loop.b) - Math.max(KEYW, X(S.loop.a)), RULH - 4); }
       g.font = '500 10px JetBrains Mono, monospace'; g.textBaseline = 'middle';
-      for (let t = Math.ceil(Math.max(0, view.t0) / step) * step; t < TT(W); t += step) {
-        const x = Math.round(X(t)); if (x < KEYW) continue;
-        g.fillStyle = C.dim; g.fillRect(x - 0.5, OVH + RULH - 6, 1, 6);
-        g.fillStyle = C.text; g.fillText(fmtT(t, step), x + 4, OVH + RULH / 2);
+      if (bars) {
+        const b = api.spb(), o = api.gridOrigin(), barW = 4 * b * view.pps;
+        let every = 1; while (every * barW < 44) every *= 2;
+        for (let k = Math.ceil((TT(KEYW) - o) / b); o + k * b < TT(W); k++) {
+          const x = Math.round(X(o + k * b)); if (x < KEYW) continue;
+          const isBar = k % 4 === 0;
+          if (!isBar && b * view.pps < 10) continue;
+          g.fillStyle = isBar ? C.dim : C.line; g.fillRect(x - 0.5, OVH + RULH - (isBar ? 7 : 4), 1, isBar ? 7 : 4);
+          const bn = Math.floor(k / 4);
+          if (isBar && bn % every === 0) { g.fillStyle = C.text; g.fillText(String(bn + 1), x + 4, OVH + RULH / 2); }
+        }
+      } else {
+        for (let t = Math.ceil(Math.max(0, view.t0) / step) * step; t < TT(W); t += step) {
+          const x = Math.round(X(t)); if (x < KEYW) continue;
+          g.fillStyle = C.dim; g.fillRect(x - 0.5, OVH + RULH - 6, 1, 6);
+          g.fillStyle = C.text; g.fillText(fmtT(t, step), x + 4, OVH + RULH / 2);
+        }
       }
       g.fillStyle = '#191320'; g.fillRect(0, OVH, KEYW, RULH);
+      g.fillStyle = C.dim; g.font = '600 9px JetBrains Mono, monospace'; g.fillText(bars ? 'BAR' : 'TIME', 6, OVH + RULH / 2);
+      drawLanes();
       // playhead
       const px = X(S.play.pos);
       if (px >= KEYW && px <= W) { g.fillStyle = C.cyan; g.fillRect(Math.round(px) - 0.5, OVH, 1, H - OVH); g.beginPath(); g.moveTo(px - 5, OVH); g.lineTo(px + 5, OVH); g.lineTo(px, OVH + 7); g.fill(); }
+    }
+    const barsMode = () => S.timeMode === 'bars';
+    // two thin clip lanes under the ruler: the beat and the vocal, each draggable in time
+    function drawLanes() {
+      const lanes = [['BEAT', S.beat && S.beat.peaks, S.bStart, S.beat ? S.beat.buffer.duration : 0, 'rgba(65,230,255,', S.mix.beat.mute],
+        ['VOX', S.peaks, S.vStart, S.vocal ? S.vocal.x.length / S.vocal.sr : 0, 'rgba(255,61,139,', S.mix.vocal.mute || S.mix.lead.mute]];
+      lanes.forEach(([label, pk, at, dur, col, muted], i) => {
+        const y0 = laneTop + i * LANEH, mid = y0 + LANEH / 2;
+        g.fillStyle = i ? '#100c15' : '#0e0b13'; g.fillRect(0, y0, W, LANEH);
+        g.fillStyle = C.line; g.fillRect(0, y0 + LANEH - 1, W, 1);
+        g.save(); g.beginPath(); g.rect(KEYW, y0, W - KEYW, LANEH); g.clip();
+        if (S.loop) { g.fillStyle = 'rgba(182,255,0,.08)'; g.fillRect(X(S.loop.a), y0, X(S.loop.b) - X(S.loop.a), LANEH); }
+        if (pk && dur > 0) {
+          const x1 = X(at), x2 = X(at + dur), hover = drag && drag.type === 'clip' && drag.lane === i;
+          g.fillStyle = col + (hover ? '.22)' : '.12)'); g.fillRect(x1, y0 + 1, x2 - x1, LANEH - 3);
+          g.strokeStyle = col + '.6)'; g.lineWidth = 1; g.strokeRect(x1 + 0.5, y0 + 1.5, x2 - x1 - 1, LANEH - 4);
+          g.fillStyle = col + (muted ? '.3)' : '.85)');
+          const nb = pk.length / 2, a = Math.max(0, Math.floor((TT(KEYW) - at) / dur * nb)), b = Math.min(nb, Math.ceil((TT(W) - at) / dur * nb));
+          const wpx = (x2 - x1) / nb, stepI = Math.max(1, Math.floor(1 / Math.max(wpx, 1e-6)));
+          for (let k = a; k < b; k += stepI) {
+            let lo = pk[k * 2], hi = pk[k * 2 + 1];
+            for (let q = 1; q < stepI && k + q < nb; q++) { lo = Math.min(lo, pk[(k + q) * 2]); hi = Math.max(hi, pk[(k + q) * 2 + 1]); }
+            g.fillRect(x1 + k * wpx, mid - hi * (LANEH / 2 - 3), Math.max(1, wpx * stepI), Math.max(1, (hi - lo) * (LANEH / 2 - 3)));
+          }
+        }
+        g.restore();
+        g.fillStyle = '#191320'; g.fillRect(0, y0, KEYW, LANEH - 1);
+        g.fillStyle = muted ? C.dim : i ? C.hot : C.cyan; g.font = '600 9px JetBrains Mono, monospace'; g.textBaseline = 'middle';
+        g.fillText(label, 6, mid);
+      });
     }
     function tickStep() {
       for (const s of [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120]) if (s * view.pps >= 64) return s;
@@ -212,7 +264,13 @@
       try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
       if (e.button === 1 || e.button === 2) { drag = { type: 'pan', x0: x, y0: y, t0: view.t0, p0: view.p0 }; return; }
       if (y < OVH) { drag = { type: 'over' }; overTo(x); return; }
-      if (y < OVH + RULH) { drag = { type: 'ruler', x0: x, t0: TT(x), moved: false }; return; }
+      if (y < OVH + RULH) { drag = { type: 'ruler', x0: x, t0: api.snapT(TT(x), e.altKey), moved: false }; return; }
+      if (y < rollTop()) {
+        const lane = y < laneTop + LANEH ? 0 : 1;
+        if (x >= KEYW && (lane === 0 ? S.beat : S.vocal)) { drag = { type: 'clip', lane, x0: x, off0: S.vStart - S.bStart, moved: false }; draw(); }
+        else drag = { type: 'over' };
+        return;
+      }
       if (x < KEYW) { drag = { type: 'pan', x0: x, y0: y, t0: view.t0, p0: view.p0, yOnly: true }; return; }
       const hit = hitNote(x, y);
       if (hit && hit.edge >= 0) { drag = { type: 'bound', i: hit.edge, moved: false }; return; }
@@ -231,17 +289,27 @@
       const { x, y } = pos(e);
       if (!drag) {
         const h = y > rollTop() ? hitNote(x, y) : null;
-        canvas.style.cursor = y < OVH ? 'pointer' : y < OVH + RULH ? 'col-resize' : h ? (h.edge >= 0 ? 'ew-resize' : 'ns-resize') : 'default';
+        canvas.style.cursor = y < OVH ? 'pointer' : y < OVH + RULH ? 'col-resize' : y < rollTop() ? 'grab' : h ? (h.edge >= 0 ? 'ew-resize' : 'ns-resize') : 'default';
         if (h !== hover) hover = h;
         return;
       }
       if (drag.type === 'pan') {
         if (!drag.yOnly) view.t0 = drag.t0 - (x - drag.x0) / view.pps;
         view.p0 = drag.p0 + (y - drag.y0) / view.ppst; clampView(); draw();
-      } else if (drag.type === 'over') overTo(x);
+      } else if (drag.type === 'over') { if (y < OVH) overTo(x); }
+      else if (drag.type === 'clip') {
+        if (Math.abs(x - drag.x0) > 3) drag.moved = true;
+        if (!drag.moved) return;
+        let dt = (x - drag.x0) / view.pps;
+        if (S.snap && !e.altKey) { const q = api.spb() / 4; dt = Math.round(dt / q) * q; }
+        else dt = Math.round(dt * 1000) / 1000;
+        api.setOffset(drag.off0 + (drag.lane === 1 ? dt : -dt));
+        api.status((drag.lane === 1 ? 'Vocal' : 'Beat') + ' moved ' + (dt >= 0 ? '+' : '') + dt.toFixed(3) + ' s' + (S.snap && !e.altKey ? ' (snapped to 1/16 — hold Alt for free)' : ''));
+        draw();
+      }
       else if (drag.type === 'ruler') {
         if (Math.abs(x - drag.x0) > 4) drag.moved = true;
-        if (drag.moved) { const a = Math.max(0, Math.min(drag.t0, TT(x))), b = Math.max(drag.t0, TT(x)); S.loop = { a, b }; draw(); }
+        if (drag.moved) { const tx = api.snapT(TT(x), e.altKey), a = Math.max(0, Math.min(drag.t0, tx)), b = Math.max(drag.t0, tx); S.loop = { a, b }; draw(); }
       } else if (drag.type === 'note') {
         const d = (drag.y0 - y) / view.ppst;
         if (Math.abs(drag.y0 - y) > 3) drag.moved = true;
@@ -285,7 +353,8 @@
       if (!drag) return;
       const d = drag; drag = null;
       const { x } = pos(e);
-      if (d.type === 'ruler') { if (!d.moved) api.seek(Math.max(0, d.t0)); else api.loopChanged(); }
+      if (d.type === 'ruler') { if (!d.moved) api.seek(Math.max(0, TT(x))); else api.loopChanged(); }
+      else if (d.type === 'clip') { if (d.moved) api.offsetDone(); else api.seek(Math.max(0, TT(x))); }
       else if (d.type === 'note') { if (d.moved) { api.commit(); api.requestRender(); api.selectionChanged(); } }
       else if (d.type === 'bound') { if (d.moved) { api.commit(); api.requestRender(); } }
       else if (d.type === 'marquee' && !d.moved) {

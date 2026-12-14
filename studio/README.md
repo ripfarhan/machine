@@ -8,15 +8,42 @@ No build step, no server, no dependencies, nothing uploaded. Open `studio/index.
 
 ## Using it
 
-1. **Load vocal** (wav, mp3, m4a, flac, ogg), **● Rec** to record with the mic, or *Try the demo take*.
+1. **Load vocal** (wav, mp3, m4a, flac, ogg), **●** to record with the mic, or *Try the demo take*.
 2. The key is detected (change it in the top bar, or click the piano keys in **Tune** to allow or forbid
-   single notes). Pick a **Style** for a starting point: Natural, Pop polish, Hard tune, Melodic trap,
-   R&B silk, Dark, Choir stack, Tune only.
+   single notes). Pick a **preset** (53 of them, see below) — or step through them with ‹ › or `[` `]`.
 3. **Load beat** to hear the vocal in context. Its tempo and key are read too; the key guess uses both.
-   If a beat is loaded, recording plays it while you sing (use headphones) and lines the take up.
-4. Edit, then **Export**: full mix, vocal with effects, or the dry tuned vocal for another DAW (24-bit WAV).
+4. Edit, then **Export**: full mix, vocal with effects, the dry tuned vocal, or stems (24-bit WAV).
+5. **File → Save project** (Ctrl+S) writes one `.mstudio` file with the take, the beat and every setting.
 
-The session (take, beat, every setting and edit) is kept in the browser and restored on reload.
+The session (take, beat, every setting and edit) is also kept in the browser and restored on reload.
+
+### Transport
+
+⏮ start · ⏪ ⏩ one bar · ■ stop (again = back to start) · ▶ play · ● record · ▾ recording setup ·
+⟲ loop · ♩ metronome · the time display (click: minutes ↔ bars.beats) · tempo in BPM (read from the
+beat, or typed; drives the click, the bar grid and tempo-locked echoes).
+
+### Recording
+
+- **Hear yourself**: off, dry (lowest delay), **tuned** (live auto-tune with the current key, scale and
+  retune speed, ~20–30 ms), or **tuned + FX** (through the whole vocal chain). The take itself is always
+  recorded clean and tuned at full quality when you stop. Use headphones.
+- **Live mic**: hear yourself tuned without recording — change key, preset or retune speed while you sing.
+- **Count-in** of 1 or 2 bars, and the click during recording if you want it.
+- **Punch in**: drag a range on the ruler, set the mode to *punch in*, press ●. It plays a little before the
+  range, replaces only that part of the take (with crossfades) and stops by itself. Undo brings the old
+  part back.
+- **Takes**: every take of the session is listed in the recording setup; switch between them.
+- With a beat loaded it plays while you sing, and the take is lined up with it (latency compensated).
+
+### Timeline and mixer
+
+- **VOX / BEAT lanes** under the ruler: drag either clip to slide it in time (snaps to 1/16 notes when
+  **Snap** is on; Alt = free).
+- Drag on the ruler to select a range — it loops, and **Edit** works on it: delete the range (closing the
+  gap), silence, crop, fade in, fade out, ±3 dB. Every audio edit is undoable.
+- **Mixer** (X): faders, pan, mute and solo for the lead, each stack voice, the vocal bus and the beat, plus
+  the master, with meters.
 
 ### The editor
 
@@ -53,8 +80,35 @@ Every note can also have its own fine pitch, retune speed, vibrato, formant and 
 
 ### Mix
 
-Auto level → gate → level rider → low cut → de-esser → 4-band EQ → compressor → saturation → delay
-(free or tempo-locked) → reverb (room / plate / hall) → limiter. Double-click any control to reset it.
+Auto level → gate → level rider → low cut → de-esser → 4-band EQ → compressor → saturation (tape, tube,
+fuzz, bit-crush) → creative filter (phone, radio, underwater, cassette) → width (micro-shift double) →
+delay (free or tempo-locked) → reverb (room / plate / hall) → limiter. Delay and reverb can **duck** while
+you sing, so they bloom in the gaps. Double-click any control to reset it.
+
+### Presets
+
+53 presets in ten groups, each setting the tuning feel, the chain and the stack, with a short *why* and a
+*think:* reference. Apply everything, or only the tuning, the mix or the stack. Save your own (kept in
+the browser, exportable as a file).
+
+| group | presets |
+|---|---|
+| Natural | Invisible tuning, Ballad, Singer-songwriter, Gospel / worship, Close & dry (bedroom) |
+| Pop | Pop polish, Big chorus, K-pop stack, Dance topline, 80s plate, Psych indie double |
+| R&B | R&B silk, After-hours R&B, Neo-soul warm, Slow jam harmonies |
+| Hip-hop | Rap — upfront, Boom bap, UK drill, Ad-lib phone, Desi hip-hop |
+| Trap & melodic | Hard tune, Melodic trap, Space trap, Emo rap, Rage, Baby voice, Pluggnb glide |
+| Afro & Latin | Afrobeats smooth, Afro slapback, Reggaeton, Latin trap |
+| Desi | Punjabi pop, Bollywood romantic, Sufi / ghazal, Lo-fi reverb |
+| Vintage | 50s slapback, 60s double (ADT), 70s soul plate, Cassette lo-fi |
+| Creative FX | Robot steps, Prismizer choir, Heartbreak, Underwater, Telephone / radio, Hyperpop, Chipmunk, Pitched up +5, Demon / deep, Bit-crushed robot |
+| Utility | Tune only, Mix-ready (no time FX), Spoken / podcast, Demo / scratch vocal |
+
+Where the numbers come from is written at the top of `js/presets.js`: published retune-speed bands
+(0 ms hard snap, 0–10 trap, 20–40 pop/R&B, 50+ with Flex for transparent), slapback and doubling times,
+genre guides (Afrobeats plate and dotted delays, drill's dry presence, the phone band-pass, the "40"
+low-pass), and what producers have said about specific records (Finneas, Illangelo, Jeff Bhasker,
+Kevin Parker, the Prismizer). They are starting points for your ears, not anyone's session files.
 
 ### Stack
 
@@ -70,6 +124,8 @@ Extra voices made from the take: doubles (detuned, late, panned) and harmonies t
 | key | `js/dsp/core.js` | pitch-class histogram against Krumhansl-Kessler profiles; chroma + onset autocorrelation for the beat's key and tempo |
 | correction | `js/dsp/tune.js` | `out = sung + amount × (noteOffset − tracker)`: the offset centres the note, a one-pole tracker removes what is still off at the retune speed |
 | resynthesis | `js/dsp/psola.js` | TD-PSOLA: pitch marks placed by period-to-period cross-correlation, two-period grains re-spaced (pitch) and resampled (formant), neighbouring grains blended; unvoiced audio is copied through untouched |
+| presets | `js/presets.js` | the library and how a preset is laid over the defaults |
+| live tune | `js/livetune.js` | real-time pitch tracking + PSOLA-style shifting in an AudioWorklet, for monitoring |
 | mix | `js/mix.js` | stock Web Audio nodes, same graph live and offline; compressor look-ahead is measured so bands, beat and exports line up to the sample |
 | editor | `js/editor.js` | canvas piano roll |
 | app | `js/app.js` | state, render worker, playback, panels, undo, export, recording, session |
@@ -82,6 +138,8 @@ With the correction off the output is bit-identical to the input.
 
 ```bash
 node studio/test/dsp.test.js
+node studio/test/livetune.test.js
+node studio/test/presets.test.js
 ```
 
 Sings a synthetic out-of-tune phrase and checks the tracker against the true pitch, the note and key
@@ -90,5 +148,4 @@ pitch (re-measured) for natural and hard tuning, ±7 semitone shifts and formant
 
 ## Next
 
-Beat maker, multi-track timeline (several takes, comping), note timing edits, live monitoring with
-low-latency tuning while recording.
+Beat maker, comping between takes, note timing edits.
