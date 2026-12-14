@@ -7,7 +7,7 @@ const ok = (name, cond, info) => { if (!cond) { console.log('FAIL ' + name + (in
 
 // ranges of the controls in the UI (app.js); a preset outside them could not be reproduced by hand
 const R = {
-  tune: { retune: [0, 400], humanize: [0, 1], amount: [0, 1], flex: [0, 1], glide: [0, 250], vibrato: [0, 2], vibDepth: [0, 100], vibRate: [3, 8], vibDelay: [0, 1000], transpose: [-12, 12], formant: [-6, 6], ref: [-50, 50], fmDepth: [0, 4], fmRate: [0.05, 8] },
+  tune: { retune: [0, 400], humanize: [0, 1], amount: [0, 1], flex: [0, 1], glide: [0, 250], vibrato: [0, 2], vibDepth: [0, 100], vibRate: [3, 8], vibDelay: [0, 1000], transpose: [-12, 12], formant: [-6, 6], ref: [-50, 50], fmDepth: [0, 4], fmRate: [0.05, 8], speech: [0, 1], tracking: [0, 1] },
   mix: {
     hpf: { freq: [40, 250] }, deess: { thresh: [-50, -10], freq: [3500, 9000] },
     eq: { lowG: [-9, 9], mudG: [-9, 6], presG: [-6, 9], presF: [1500, 7000], airG: [-9, 9] },

@@ -82,6 +82,17 @@
   </div>
 
   <div class="grp right">
+    <div class="menu">
+      <button class="btn" id="btnReset" title="Reset: back to the preset, clear note edits, or start over">↺ Reset</button>
+      <div class="pop" id="popReset" hidden>
+        <button data-r="sound">Sound back to the preset <small>tuning, mix and stack; your notes stay</small></button>
+        <button data-r="notes">Clear all note edits <small>every note automatic again</small></button>
+        <button data-r="everything">Reset everything <small>clean start, keeps your take and beat</small></button>
+        <hr>
+        <button data-r="over">Start over — clear everything</button>
+        <p class="popnote">Every reset can be undone with Ctrl+Z, except start over. Each section also has its own ↺.</p>
+      </div>
+    </div>
     <button class="btn icon sm" id="btnUndo" title="Undo (Ctrl+Z)">↶</button>
     <button class="btn icon sm" id="btnRedo" title="Redo (Ctrl+Shift+Z)">↷</button>
     <div class="meter" title="Output level"><i id="meterL"></i><i id="meterR"></i></div>

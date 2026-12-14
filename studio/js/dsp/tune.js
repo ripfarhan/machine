@@ -13,6 +13,8 @@
         humanize: 0.35,                                // slower retune on the held part of long notes
         amount: 1,                                     // 0..1 how much of the correction is applied
         flex: 0,                                       // 0..1 leave big bends and slides alone
+        speech: 0.6,                                   // 0..1 rap / speech protect: spoken, sliding syllables keep their own pitch
+        tracking: 0.5,                                 // 0..1 how noisy / breathy a sound may be and still get tuned (1 = relaxed)
         vibrato: 1,                                    // 0 = flatten the singer's vibrato, 2 = double it
         glide: 0,                                      // ms of slide between two joined notes
         transpose: 0, formant: 0,
@@ -21,6 +23,25 @@
       };
     };
     D.tuneMask = function (P) { return P.custom ? P.custom.slice() : D.scaleMask(P.key, P.scale); };
+    /* How much a note is "sung" (0..1). Held, steady notes score high; the short, gliding syllables of
+       rap and speech score low. Used so the tuner leaves spoken bars natural and tunes the melody,
+       which is how engineers treat rap vocals (and what Flex-Tune does). */
+    D.noteSinging = function (an, n) {
+      const dt = an.hop / an.sr, len = n.e - n.s, dur = len * dt;
+      const a = n.s + Math.floor(len * 0.15), b = n.e - Math.floor(len * 0.15);
+      const dev = []; let c = 0, cnt = 0;
+      for (let t = a; t < b; t++) if (an.midi[t]) { dev.push(Math.abs(an.midi[t] - n.center)); c += an.conf[t]; cnt++; }
+      if (cnt < 3) return 0;
+      dev.sort((p, q) => p - q);
+      const mad = dev[dev.length >> 1], conf = c / cnt;
+      // a steady slope (spoken intonation) is not vibrato: measure the glide across the note
+      let s1 = 0, s2 = 0; const k = Math.max(2, Math.floor(len / 4));
+      for (let t = n.s; t < n.s + k; t++) s1 += an.midi[t] || n.center;
+      for (let t = n.e - k; t < n.e; t++) s2 += an.midi[t] || n.center;
+      const glide = Math.abs(s2 - s1) / k / Math.max(dur, 0.05);          // semitones per second
+      const sm = (v, lo, hi) => { const x = D.clamp((v - lo) / (hi - lo), 0, 1); return x * x * (3 - 2 * x); };
+      return sm(dur, 0.07, 0.24) * (1 - sm(mad, 0.25, 0.7)) * (1 - sm(glide, 4, 12)) * sm(conf, 0.45, 0.75);
+    };
     D.noteTarget = function (note, mask, P) {
       return note.manual != null ? note.manual : D.snapToScale(note.center, mask, P.ref);
     };
@@ -62,9 +83,17 @@
           bounds.push(notes[i].s); lens.push(notes[i].e - notes[i].s);
           tg.push(targets[i]); of.push(notes[i].off ? 0 : targets[i] - notes[i].center);
         }
-        const tgtG = new Float32Array(n), oS = new Float32Array(n);
+        const tgtG = new Float32Array(n), oS = new Float32Array(n), wS = new Float32Array(n), wv = [];
+        for (let i = i0; i < i1; i++) {
+          const nt = notes[i];
+          // hand-edited notes are always tuned fully; the rest are scaled by how sung they are
+          wv.push(nt.manual != null || nt.retune != null ? 1 : 1 - (P.speech || 0) * (1 - D.noteSinging(an, nt)));
+        }
         smoothSteps(tg, bounds, lens, s0, n, glideH, tgtG);
         smoothSteps(of, bounds, lens, s0, n, joinH, oS);
+        smoothSteps(wv, bounds, lens, s0, n, joinH * 2, wS);
+        const c0 = 0.78 - 0.4 * (P.tracking != null ? P.tracking : 0.5);    // confidence where tuning starts
+        let cw = 0;
         let f = 0, k = i0;
         for (let i = 0; i < n; i++) {
           const t = s0 + i;
@@ -73,6 +102,11 @@
           if (!p) continue;
           if (nt.off) { out[t] = p; f = 0; continue; }
           const e = p + oS[i] - tgtG[i];
+          // tracking: noisy / breathy frames fade out of the correction (smoothed over ~12 ms)
+          const cf = an.conf[t], cwT = D.clamp((cf - c0) / 0.15, 0, 1);
+          cw += (cwT - cw) * (cwT < cw ? 0.6 : 0.35);
+          // glitch guard: a frame far from its note is a tracking error (octave jump, bleed): leave it alone
+          if (Math.abs(p - nt.center) > 2.5) { out[t] = p; continue; }
           let w = 1;
           if (P.flex > 0) {
             const a = (Math.abs(e) - 0.25) / 0.9, sm = a <= 0 ? 0 : a >= 1 ? 1 : a * a * (3 - 2 * a);
@@ -86,7 +120,8 @@
           }
           const alpha = tau < 0.5 ? 1 : 1 - Math.exp(-dt * 1000 / tau);
           f += alpha * (e * w - f);
-          out[t] = p + P.amount * (oS[i] - f);
+          const nw = nt.manual != null ? 1 : wS[i] * cw;
+          out[t] = p + P.amount * nw * (oS[i] - f);
         }
         // vibrato: scale the fast wobble that is left around the target, per note
         for (let i = i0; i < i1; i++) {

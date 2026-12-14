@@ -73,6 +73,12 @@ Grey line = what was sung. Green line = what you will hear. Pink blobs = the not
 - **Humanize** — relaxes the pull on the held part of long notes; short notes stay tight.
 - **Amount** — how much of the correction is applied.
 - **Flex** — leaves big bends and slides alone, tunes only what is already near a note.
+- **Rap protect** — spoken, sliding syllables (rap, talky lines) keep their own pitch; only held, sung
+  notes are tuned. 0% tunes everything (the robot-rap effect). Rap takes are detected on load and get the
+  *Rap + tuned melodies* preset.
+- **Tracking** — how noisy or breathy a sound may be and still be tuned (strict for vocals pulled out of a
+  song with a vocal remover).
+- **Voice range** — like Auto-Tune's input type: where the tracker looks, which stops octave jumps.
 - **Note glide** — slide time between joined notes (0 = stepped).
 - **Vibrato** — scale the singer's own (0–200%), or add a made one (depth, rate, delay).
 - **Transpose / Formant / Tuning ref** — move the whole vocal, change throat size, shift the grid off A=440.
@@ -84,7 +90,7 @@ Every note can also have its own fine pitch, retune speed, vibrato, formant and 
 Auto level → gate → level rider → low cut → de-esser → 4-band EQ → compressor → saturation (tape, tube,
 fuzz, bit-crush) → creative filter (phone, radio, underwater, cassette) → width (micro-shift double) →
 delay (free or tempo-locked) → reverb (room / plate / hall) → limiter. Delay and reverb can **duck** while
-you sing, so they bloom in the gaps. Double-click any control to reset it.
+you sing, so they bloom in the gaps. Double-click any control to reset it; every section has a ↺ that puts the section back to the preset, and the top-bar **↺ Reset** clears note edits, puts the sound back, or resets everything.
 
 ### Lab (experimental)
 

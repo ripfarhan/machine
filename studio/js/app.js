@@ -9,7 +9,7 @@
   const S = {
     ctx: null, chain: null, lat: null,
     vocal: null, an: null, notes: [], nid: 1, corr: null, hOut: [], hCurves: {},
-    tune: D.defaultTune(), mix: Mix.defaults(), voices: [], vid: 1, style: 'pop', tempo: 120, timeMode: 'time', snap: true, metro: false,
+    tune: D.defaultTune(), mix: Mix.defaults(), voices: [], vid: 1, style: 'pop', range: 'auto', tempo: 120, timeMode: 'time', snap: true, metro: false,
     bufs: {}, beat: null, vStart: 0, bStart: 0,
     sel: new Set(), view: { t0: -0.15, pps: 120, p0: 52, ppst: 18 },
     play: { playing: false, t0: 0, pos0: 0, pos: 0, nodes: [] }, loop: null, loopOn: false, bypass: false,
@@ -339,7 +339,7 @@
       const m = e.data;
       try {
         if (m.type === 'analyze') {
-          const an = D.analyzePitch(m.samples, m.sr, {}, p => self.postMessage({ type: 'progress', token: m.token, stage: 'Reading the pitch…', p: p * 0.85 }));
+          const an = D.analyzePitch(m.samples, m.sr, m.opts || {}, p => self.postMessage({ type: 'progress', token: m.token, stage: 'Reading the pitch…', p: p * 0.85 }));
           prep = D.prepare(m.samples, an, p => self.postMessage({ type: 'progress', token: m.token, stage: 'Finding every vocal period…', p: 0.85 + p * 0.15 }));
           caches = {};
           self.postMessage({ type: 'analysis', token: m.token, an: { f0: an.f0, midi: an.midi, conf: an.conf, rms: an.rms, hop: an.hop, frames: an.frames, sr: an.sr } });
@@ -390,6 +390,8 @@
       loadVocal(toMono(buf), buf.sampleRate, file.name);
     } catch (err) { busy(null); status('Could not read that file as audio.'); console.error(err); }
   }
+  // voice range (Auto-Tune's "input type"): where the pitch tracker may look. Narrower = no octave jumps.
+  const RANGES = { auto: {}, high: { fmin: 150, fmax: 1100 }, mid: { fmin: 85, fmax: 750 }, low: { fmin: 62, fmax: 450 }, bass: { fmin: 48, fmax: 300 } };
   /* Every version of the vocal audio gets an id, so audio edits (cut, fade, punch-in…) can be undone.
      Old versions are kept while they fit in a memory budget. */
   const AUD = new Map(); let audSeq = 1;
@@ -424,8 +426,8 @@
     $('empty').hidden = true;
     busy(mode === 'edit' || mode === 'swap' ? 'Updating the take…' : 'Reading the pitch…', 0);
     const ent = AUD.get(S.audioId), copy = x.slice();
-    if (ent && ent.an) worker.postMessage({ type: 'prepare', token: S.token, samples: copy, an: ent.an }, [copy.buffer]);
-    else worker.postMessage({ type: 'analyze', token: S.token, samples: copy, sr }, [copy.buffer]);
+    if (ent && ent.an && ent.range === S.range) worker.postMessage({ type: 'prepare', token: S.token, samples: copy, an: ent.an }, [copy.buffer]);
+    else worker.postMessage({ type: 'analyze', token: S.token, samples: copy, sr, opts: RANGES[S.range] || {} }, [copy.buffer]);
     if (mode !== 'restore') saveVocal();
     renderNotePanel();
   }
@@ -435,11 +437,17 @@
     for (let t = 0; t < an.frames; t++) { if (an.rms[t] > mx) mx = an.rms[t]; if (an.midi[t]) { acc += 20 * Math.log10(an.rms[t] + 1e-9); cnt++; } }
     S.rmsMax = mx || 1;
     S.autoGain = cnt ? D.clamp(-20 - acc / cnt, -12, 30) : 0;
-    const ent = AUD.get(S.audioId); if (ent) ent.an = an;
+    const ent = AUD.get(S.audioId); if (ent) { ent.an = an; ent.range = S.range; }
     const mode = afterAnalysis || 'new';
     if (restoreNotes) { S.notes = restoreNotes.filter(n => n.e <= an.frames && n.s < n.e); S.nid = S.notes.reduce((a, n) => Math.max(a, n.id + 1), S.nid || 1); if (mode === 'edit') { const had = new Set(S.notes.map(n => n.id)); fillGaps(); if (offAfterEdit) { const [a, b] = offAfterEdit; S.notes.forEach(n => { if (!had.has(n.id) && n.s >= a - 2 && n.e <= b + 2) { n.off = true; n.edited = true; } }); } } offAfterEdit = null; if (mode === 'restore') detectKey(true); }
     else { detectKey(false); S.notes = []; resegment(); }
     restoreNotes = null; afterAnalysis = null;
+    // rap or singing? share of voiced time that sits in short, gliding (spoken) notes
+    let spoken = 0, all = 0;
+    for (const n of S.notes) { const d = n.e - n.s; all += d; spoken += d * (1 - D.noteSinging(an, n)); }
+    S.rapness = all ? spoken / all : 0;
+    let rapMsg = '';
+    if (mode === 'new' && S.rapness > 0.55 && (S.style === 'pop' || !findPreset(S.style))) { applyPreset('raptune', 'all', true); rapMsg = ' · sounds like rap: bars kept natural, sung notes tuned (preset "Rap + tuned melodies")'; }
     busy(null);
     syncAll(); applyMix(); updateLevelCurve();
     if (mode === 'new' || mode === 'restore') editor.fit(); else editor.draw();
@@ -450,6 +458,7 @@
     const voiced = cnt * an.hop / an.sr;
     status(cnt ? S.notes.length + ' notes found · key ' + keyName() + ' · ' + fmtTime(S.vocal.x.length / S.vocal.sr) + (S.autoGain > 1 ? ' · level raised ' + S.autoGain.toFixed(0) + ' dB' : '')
       : 'No sung pitch found in this file — is it a vocal?');
+    if (rapMsg) status($('status').textContent + rapMsg);
     if (voiced < 0.3 && cnt) status('Very little sung pitch found — tuning works on a solo voice, not a full mix.');
   }
   const keyName = () => S.tune.custom ? 'custom' : D.NOTE_NAMES[S.tune.key] + ' ' + D.SCALES[S.tune.scale].name.toLowerCase();
@@ -628,7 +637,7 @@
   const renderIdle = () => new Promise(res => { const chk = () => (S.rendering || S.renderDirty || renderPending) ? setTimeout(chk, 50) : res(); chk(); });
 
   // ---------- undo ----------
-  const snapshot = () => JSON.stringify({ tune: S.tune, notes: S.notes, voices: S.voices, mix: S.mix, vStart: S.vStart, bStart: S.bStart, style: S.style, tempo: S.tempo, audioId: S.audioId });
+  const snapshot = () => JSON.stringify({ tune: S.tune, notes: S.notes, voices: S.voices, mix: S.mix, vStart: S.vStart, bStart: S.bStart, style: S.style, tempo: S.tempo, audioId: S.audioId, range: S.range });
   function commit() {
     const s = snapshot();
     if (s === S.last) return;
@@ -692,9 +701,16 @@
     if (!o.temp) syncers.push(sync);
     sync(); return row;
   }
-  function section(host, title, toggle) {
+  function section(host, title, toggle, rs) {
     const sec = el('div', 'sec'), h = el('h3'), t = el('span', null, title);
     h.append(t);
+    rs = rs || (toggle && toggle.g ? { g: toggle.g } : null);
+    if (rs) {
+      const r = el('button', 'rst', '↺'); r.type = 'button';
+      r.title = 'Reset ' + title.split(' —')[0].toLowerCase() + ' — back to ' + (findPreset(S.style) ? 'the preset' : 'the default');
+      r.addEventListener('click', e => { e.preventDefault(); resetPart(rs, title.split(' —')[0]); });
+      h.append(r);
+    }
     if (toggle) {
       const cb = el('input', 'tog'); cb.type = 'checkbox';
       const sync = () => { cb.checked = toggle.get(); sec.classList.toggle('off', !cb.checked); };
@@ -708,12 +724,49 @@
   const stf = v => (v > 0 ? '+' : '') + (Math.round(v * 10) / 10) + ' st';
   const T = (k, kind) => ({ get: () => S.tune[k], set: v => { S.tune[k] = v; }, kind: kind || 'tune' });
   const M = (g, k, kind) => ({ get: () => S.mix[g][k], set: v => { S.mix[g][k] = v; }, kind: kind || 'mix' });
-  const MT = (g, kind) => ({ get: () => S.mix[g].on, set: v => { S.mix[g].on = v; }, kind: kind || (g === 'delay' || g === 'reverb' ? 'duck' : 'mix') });
+  const MT = (g, kind) => ({ g, get: () => S.mix[g].on, set: v => { S.mix[g].on = v; }, kind: kind || (g === 'delay' || g === 'reverb' ? 'duck' : 'mix') });
+
+  // ---------- reset ----------
+  // what "reset" goes back to: the active preset's value if there is one, else the plain default
+  function baseline() {
+    const p = findPreset(S.style) || findPreset('pop');
+    return PR.build(p, { tune: S.tune, mix: S.mix, voices: S.voices }, D.defaultTune, Mix.defaults, 'all');
+  }
+  function refreshAll() {
+    syncAll(); renderStack(); renderPresets(); renderNotePanel(); applyMix(); updateLevelCurve(); requestRender(); commit(); pushLiveParams();
+    if (S.play.playing && !rec) play(currentPos());
+  }
+  // rs: {g: mix group} | {t: [tune keys]} | {scale: true} | {levels: true}
+  function resetPart(rs, label) {
+    const b = baseline();
+    if (rs.g) S.mix[rs.g] = clone(b.mix[rs.g]);
+    if (rs.t) for (const k of rs.t) S.tune[k] = b.tune[k];
+    if (rs.scale) S.tune.custom = null;
+    if (rs.levels) { const d = Mix.defaults(); for (const k of ['vocal', 'lead', 'beat', 'master', 'input']) S.mix[k] = d[k]; S.voices.forEach(v => { v.mute = false; v.solo = false; }); }
+    refreshAll();
+    status('Reset ' + label.toLowerCase() + '.');
+  }
+  function resetAll(kind) {
+    if (kind === 'sound') {
+      const id = findPreset(S.style) ? S.style : 'pop';
+      applyPreset(id); status('Sound back to ' + findPreset(id).name + ' (tuning, mix and stack). Your note edits are kept.');
+    } else if (kind === 'notes') {
+      if (!S.an) { status('No notes yet.'); return; }
+      S.sel.clear(); resegment(true); refreshAll(); status('All note edits cleared — every note is automatic again.');
+    } else if (kind === 'everything') {
+      const keep = { key: S.tune.key, scale: S.tune.scale, ref: 0 };
+      S.mix = Mix.defaults(); S.tune = Object.assign(D.defaultTune(), keep); S.voices = [];
+      S.loop = null; S.loopOn = false; S.bypass = false; S.sel.clear();
+      if (S.an) resegment(true);
+      applyPreset('pop', 'all', true);
+      refreshAll(); status('Everything reset to a clean start (Pop polish). Your take and beat are still here — Ctrl+Z undoes this.');
+    }
+  }
 
   let keyBtns = [];
   function buildTune() {
     const host = $('tab-tune');
-    let s = section(host, 'Scale notes');
+    let s = section(host, 'Scale notes', null, { scale: true });
     const keys = el('div', 'keys');
     keyBtns = D.NOTE_NAMES.map((nm, pc) => {
       const b = el('button', [1, 3, 6, 8, 10].includes(pc) ? 'blk' : '', nm);
@@ -728,7 +781,7 @@
     s.append(keys);
     const cands = el('div', 'rowb'); cands.id = 'keyCands'; s.append(cands);
 
-    s = section(host, 'Correction');
+    s = section(host, 'Correction', null, { t: ['retune', 'humanize', 'amount', 'flex', 'glide', 'speech', 'tracking'] });
     slider(s, Object.assign({ label: 'Retune speed', min: 0, max: 400, step: 1, def: 25, fmt: v => v === 0 ? 'hard' : v + ' ms',
       tip: 'How fast the pitch is pulled to the note. 0 = instant, the hard-tune sound. 20-60 = modern pop. 100+ = natural.' }, T('retune')));
     slider(s, Object.assign({ label: 'Humanize', min: 0, max: 1, step: 0.01, def: 0.35, fmt: pct,
@@ -739,8 +792,23 @@
       tip: 'Leaves big bends, slides and scoops alone and only tunes what is already near a note.' }, T('flex')));
     slider(s, Object.assign({ label: 'Note glide', min: 0, max: 250, step: 1, def: 0, fmt: v => v + ' ms',
       tip: 'Slide time between two joined notes. 0 = stepped, the classic effect.' }, T('glide')));
+    slider(s, Object.assign({ label: 'Rap protect', min: 0, max: 1, step: 0.01, def: 0.6, fmt: pct,
+      tip: 'Leaves spoken, sliding syllables (rap, speech, talky lines) at their own pitch and tunes only held, sung notes. 0% tunes everything — the robot-rap effect.' }, T('speech')));
+    slider(s, Object.assign({ label: 'Tracking', min: 0, max: 1, step: 0.01, def: 0.5, fmt: v => v < 0.34 ? 'strict' : v > 0.66 ? 'relaxed' : 'normal',
+      tip: 'How noisy, breathy or bleedy a sound may be and still get tuned. Strict for vocals pulled out of a song with a vocal remover; relaxed for clean, close takes.' }, T('tracking')));
+    {
+      const row = el('label', 'ctl'), sel = el('select');
+      [['auto', 'Auto'], ['high', 'High (soprano / female)'], ['mid', 'Mid (alto / tenor)'], ['low', 'Low (baritone / low male)'], ['bass', 'Very low (bass)']].forEach(([k, l]) => sel.append(new Option(l, k)));
+      row.title = 'Like Auto-Tune\'s input type: where to look for the pitch. Pick your range if the line jumps an octave in places.';
+      sel.addEventListener('change', () => {
+        S.range = sel.value;
+        if (S.vocal && S.an) { const kept = S.notes.filter(n => n.edited).map(n => Object.assign({}, n)); loadVocal(S.vocal.x, S.vocal.sr, S.vocal.name, kept, 'edit', S.audioId); status('Re-reading the pitch in the ' + sel.options[sel.selectedIndex].text.toLowerCase() + ' range…'); }
+      });
+      syncers.push(() => { sel.value = S.range || 'auto'; });
+      row.append(el('span', 'n', 'Voice range'), sel, el('span', 'v', '')); s.append(row);
+    }
 
-    s = section(host, 'Vibrato');
+    s = section(host, 'Vibrato', null, { t: ['vibrato', 'vibDepth', 'vibRate', 'vibDelay'] });
     slider(s, Object.assign({ label: 'Natural', min: 0, max: 2, step: 0.01, def: 1, fmt: pct,
       tip: 'The singer\'s own vibrato: 0% irons it flat, 100% leaves it, 200% doubles it.' }, T('vibrato')));
     slider(s, Object.assign({ label: 'Add depth', min: 0, max: 100, step: 1, def: 0, fmt: v => v + ' c',
@@ -749,7 +817,7 @@
     slider(s, Object.assign({ label: 'Add after', min: 0, max: 1000, step: 10, def: 250, fmt: v => v + ' ms',
       tip: 'How long a note is held before the added vibrato fades in.' }, T('vibDelay')));
 
-    s = section(host, 'Voice');
+    s = section(host, 'Voice', null, { t: ['transpose', 'formant', 'ref'] });
     slider(s, Object.assign({ label: 'Transpose', min: -12, max: 12, step: 1, def: 0, fmt: stf,
       tip: 'Moves the whole vocal up or down in semitones, keeping the voice character.' }, T('transpose')));
     slider(s, Object.assign({ label: 'Formant', min: -6, max: 6, step: 0.1, def: 0, fmt: stf,
@@ -787,7 +855,7 @@
   }
   function buildMix() {
     const host = $('tab-mix');
-    let s = section(host, 'Levels');
+    let s = section(host, 'Levels', null, { levels: true });
     slider(s, Object.assign({ label: 'Vocal', min: -30, max: 12, step: 0.5, def: 0, fmt: dB }, M('vocal', 'level')));
     slider(s, Object.assign({ label: 'Vocal pan', min: -1, max: 1, step: 0.02, def: 0, fmt: v => Math.abs(v) < 0.01 ? 'C' : (v < 0 ? 'L' : 'R') + Math.round(Math.abs(v) * 100) }, M('vocal', 'pan')));
     slider(s, Object.assign({ label: 'Beat', min: -40, max: 6, step: 0.5, def: -4, fmt: dB }, M('beat', 'level')));
@@ -885,7 +953,7 @@
     slider(s, Object.assign({ label: 'Level', min: -40, max: 0, step: 0.5, def: -15, fmt: dB }, M('reverb', 'level')));
     slider(s, Object.assign({ label: 'Duck', min: 0, max: 1, step: 0.01, def: 0, fmt: v => v ? '−' + Math.round(v * 18) + ' dB' : 'off', tip: 'Turns the reverb down while you sing so it blooms in the gaps.' }, M('reverb', 'duck', 'duck')));
 
-    s = section(host, 'Limiter', { get: () => S.mix.master.limit, set: v => { S.mix.master.limit = v; }, kind: 'mix' });
+    s = section(host, 'Limiter', { get: () => S.mix.master.limit, set: v => { S.mix.master.limit = v; }, kind: 'mix' }, { levels: true });
     s.append(el('p', null, 'Catches peaks on the master so the export does not clip.'));
   }
   function drawEq() {
@@ -918,7 +986,9 @@
       });
       row.append(b);
     });
-    s.append(row); host.append(s);
+    s.append(row);
+    if (S.voices.length) { const c = el('button', 'btn sm', '↺ Remove all voices'); c.addEventListener('click', () => { S.voices = []; renderStack(); requestRender(); commit(); status('Stack cleared.'); }); s.append(c); }
+    host.append(s);
     S.voices.forEach(v => {
       const sec = el('div', 'sec voice'), h = el('h3'), nm = el('input'), cb = el('input', 'tog'), x = el('button', 'x', '✕'), right = el('span', 'rowb');
       nm.type = 'text'; nm.value = v.name; nm.addEventListener('change', () => { v.name = nm.value; commit(); });
@@ -1031,7 +1101,7 @@
     const db = el('button', 'btn dice', '🎲 Roll a sound'); db.addEventListener('click', dice); s.append(db); host.append(s);
 
     const V = (k, kind) => ({ get: () => S.mix.vocoder[k], set: v => { S.mix.vocoder[k] = v; }, kind: kind || 'mix' });
-    s = section(host, 'Vocoder / talkbox', { get: () => S.mix.vocoder.on, set: v => { S.mix.vocoder.on = v; }, kind: 'voc' });
+    s = section(host, 'Vocoder / talkbox', { g: 'vocoder', get: () => S.mix.vocoder.on, set: v => { S.mix.vocoder.on = v; }, kind: 'voc' });
     s.append(el('p', null, 'Your words played by a synth. Melody follows your tuned line (talkbox); triad turns every note into a chord (the "Hide and Seek" choir); power and drone go darker.'));
     labPills(s, [['melody', 'melody'], ['triad', 'triad'], ['power', 'power'], ['drone', 'drone']], () => S.mix.vocoder.carrier, v => { S.mix.vocoder.carrier = v; }, 'voc');
     labPills(s, [['sawtooth', 'saw'], ['square', 'square'], ['triangle', 'soft']], () => S.mix.vocoder.wave, v => { S.mix.vocoder.wave = v; }, 'voc');
@@ -1040,7 +1110,7 @@
     slider(s, Object.assign({ label: 'Real voice', min: -60, max: 0, step: 1, def: -60, fmt: v => v <= -60 ? 'off' : dB(v), tip: 'Blend your own voice back under the vocoder.' }, V('dry')));
     slider(s, Object.assign({ label: 'Consonants', min: -40, max: 0, step: 1, def: -10, fmt: v => v <= -40 ? 'off' : dB(v), tip: 'Your s, t and k on top so the words stay clear.' }, V('sib')));
 
-    s = section(host, 'Rhythm gate — stutter chop', { get: () => S.mix.tgate.on, set: v => { S.mix.tgate.on = v; }, kind: 'tgate' });
+    s = section(host, 'Rhythm gate — stutter chop', { g: 'tgate', get: () => S.mix.tgate.on, set: v => { S.mix.tgate.on = v; }, kind: 'tgate' });
     s.append(el('p', null, 'Chops the vocal in time with the tempo. Lit steps play, dark steps cut — the echo and reverb keep ringing through the gaps.'));
     const grid = el('div', 'steps');
     for (let i = 0; i < 16; i++) {
@@ -1056,7 +1126,7 @@
     slider(s, Object.assign({ label: 'Depth', min: 0, max: 1, step: 0.01, def: 1, fmt: pct }, M('tgate', 'depth', 'tgate')));
     slider(s, Object.assign({ label: 'Edge', min: 1, max: 40, step: 1, def: 4, fmt: v => v + ' ms', tip: 'Short = hard chop, long = pulsing.' }, M('tgate', 'smooth', 'tgate')));
 
-    s = el('div', 'sec'); s.append(Object.assign(el('h3'), { textContent: 'Wobble' })); host.append(s);
+    s = section(host, 'Wobble', null, { t: ['fmDepth', 'fmRate', 'vibDepth', 'vibRate'] });
     s.append(el('p', null, 'Throat that breathes in and out, pitch that warbles. Slow and deep gets alien.'));
     slider(s, Object.assign({ label: 'Throat', min: 0, max: 4, step: 0.1, def: 0, fmt: v => v ? '±' + v.toFixed(1) + ' st' : 'off' }, T('fmDepth')));
     slider(s, Object.assign({ label: 'Throat rate', min: 0.05, max: 8, step: 0.05, def: 0.5, fmt: v => v.toFixed(2) + ' Hz' }, T('fmRate')));
@@ -1511,7 +1581,7 @@
   function applyState(o) {
     S.tune = Object.assign(D.defaultTune(), o.tune);
     S.voices = (o.voices || []).map(v => Object.assign({ mute: false, solo: false }, v)); S.vid = S.voices.length + 100;
-    S.vStart = o.vStart || 0; S.bStart = o.bStart || 0; S.style = o.style || 'pop'; if (o.tempo) S.tempo = o.tempo;
+    S.vStart = o.vStart || 0; S.bStart = o.bStart || 0; S.style = o.style || 'pop'; if (o.tempo) S.tempo = o.tempo; S.range = o.range || 'auto';
     const m = Mix.defaults(); for (const k of Object.keys(m)) Object.assign(m[k], (o.mix || {})[k]); S.mix = m;
     return o.notes;
   }
@@ -1746,10 +1816,19 @@
   $('zoomIn').addEventListener('click', () => editor.zoom(1.5)); $('zoomOut').addEventListener('click', () => editor.zoom(1 / 1.5)); $('zoomFit').addEventListener('click', () => editor.fit());
 
   // menus
-  const menus = [['btnMenu', 'popMenu'], ['btnExport', 'popExport'], ['btnRecSet', 'popRec']];
+  const menus = [['btnMenu', 'popMenu'], ['btnExport', 'popExport'], ['btnRecSet', 'popRec'], ['btnReset', 'popReset']];
+  let nukeArmed = 0;
+  $('popReset').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return; const k = b.dataset.r;
+    if (k === 'over') {
+      if (Date.now() - nukeArmed > 4000) { nukeArmed = Date.now(); b.textContent = 'Click again to clear the take, beat and everything'; e.stopPropagation(); return; }
+      nukeArmed = 0; b.textContent = 'Start over — clear everything'; newSession(); return;
+    }
+    resetAll(k);
+  });
   const closeMenus = except => menus.forEach(([, p]) => { if (p !== except) $(p).hidden = true; });
   menus.forEach(([b, p]) => {
-    $(b).addEventListener('click', e => { e.stopPropagation(); const open = $(p).hidden; closeMenus(p); $(p).hidden = !open; if (open && p === 'popRec') renderRecSet(); if (open && p === 'popMenu') syncEditMenu(); });
+    $(b).addEventListener('click', e => { e.stopPropagation(); const open = $(p).hidden; closeMenus(p); $(p).hidden = !open; if (open && p === 'popRec') renderRecSet(); if (open && p === 'popMenu') syncEditMenu(); if (open && p === 'popReset') { nukeArmed = 0; $('popReset').querySelector('[data-r="over"]').textContent = 'Start over — clear everything'; } });
     $(p).addEventListener('click', e => { if (p === 'popRec') e.stopPropagation(); });
   });
   document.addEventListener('click', () => closeMenus());

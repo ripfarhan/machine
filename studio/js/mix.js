@@ -73,6 +73,9 @@
         for (let k = 0; k < 9; k++) { const p = Math.floor(sr * (0.004 + 0.006 * k + 0.003 * (rnd() + 1))); if (p < len) d[p] += (rnd() > 0 ? 1 : -1) * 0.5 * Math.exp(-k / 4); }
       }
     }
+    // unit energy per channel: a sustained input comes back out of the reverb at about its own level,
+    // so the send level means what it says (-15 dB send = reverb 15 dB under the dry voice)
+    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let e = 0; for (let i = 0; i < len; i++) e += d[i] * d[i]; const g = e > 0 ? 1 / Math.sqrt(e) : 0; for (let i = 0; i < len; i++) d[i] *= g; }
     return buf;
   }
 
@@ -155,7 +158,8 @@
     const dSend = G(0), dIn = G(), dL = DL(2.5, 0.34), dR = DL(2.5, 0.34), dToneL = BQ('lowpass', 3600, BW), dToneR = BQ('lowpass', 3600, BW);
     const dFbL = G(0.3), dFbR = G(0.3), dPanL = ctx.createStereoPanner(), dPanR = ctx.createStereoPanner(), dHp = BQ('highpass', 180, BW);
     // reverb
-    const rSend = G(0), rPre = DL(0.5, 0.025), conv = ctx.createConvolver(), rOut = G(1.6);
+    const rSend = G(0), rPre = DL(0.5, 0.025), conv = ctx.createConvolver(), rOut = G(1);
+    conv.normalize = false;                                  // the IR is calibrated in makeIR
     const beatIn = G(), beatDelay = DL(0.2, lat.chain), beatGain = G();
     const meterVocal = ctx.createAnalyser(), meterBeat = ctx.createAnalyser();
     meterVocal.fftSize = meterBeat.fftSize = 1024;

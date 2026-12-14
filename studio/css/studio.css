@@ -76,6 +76,7 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 340px}
 .sec p{margin:0;color:var(--muted);font-size:12px}
 .ctl{display:grid;grid-template-columns:96px minmax(0,1fr) 62px;align-items:center;gap:8px}
 .ctl .n{color:var(--fg);font-size:12px;cursor:default;user-select:none}
+.ctl select{max-width:none;width:100%;padding:4px 6px}
 .ctl .v{font:500 11px var(--mono);color:var(--cyan);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:18px;background:none;margin:0;cursor:pointer}
 input[type=range]::-webkit-slider-runnable-track{height:4px;background:var(--line2);border-radius:2px}
@@ -117,6 +118,13 @@ input[type=range]:hover::-webkit-slider-thumb{background:var(--hot)}
 #selScale{max-width:118px}
 .tempo .num{width:56px}
 @media (max-width:1420px){#btnUndo,#btnRedo,.bar .meter{display:none}.brand span{display:none}}
+/* reset */
+.rst{margin-left:auto;background:none;border:1px solid transparent;color:var(--dim);font:14px var(--mono);cursor:pointer;padding:0 5px;border-radius:3px;line-height:16px}
+.rst:hover{color:var(--fg);border-color:var(--line2)}
+.sec h3 .tog{margin-left:0}
+.pop small{display:block;font-size:11px;color:var(--dim);margin-top:2px}
+.pop .popnote{text-transform:none;letter-spacing:0;font:12px var(--body);line-height:1.35;padding-bottom:6px}
+#popReset{min-width:300px}
 /* menus */
 .pop.left{left:0;right:auto}
 .pop hr{border:0;border-top:1px solid var(--line2);margin:4px 0;width:100%}
@@ -129,7 +137,7 @@ input[type=range]:hover::-webkit-slider-thumb{background:var(--hot)}
 .tempo .num{width:62px}
 .btn.icon.rec{color:var(--rec);font-size:15px}
 .btn.icon.rec.on{background:var(--rec);border-color:var(--rec);color:#fff}
-.preset .prname{min-width:120px;max-width:190px;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.preset .prname{min-width:104px;max-width:170px;overflow:hidden;text-overflow:ellipsis;text-align:left}
 /* record setup */
 .pop.recset{left:0;right:auto;min-width:300px;padding:10px 12px;gap:8px}
 .pop.recset h4{margin:4px 0 0;font:600 10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
