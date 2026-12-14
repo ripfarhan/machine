@@ -1,4 +1,4 @@
-/* Machine Studio DSP — part 2: pitch tracking (YIN candidates + Viterbi path) and note segmentation. */
+/* Auto-Toon DSP — part 2: pitch tracking (YIN candidates + Viterbi path) and note segmentation. */
 (function (root) {
   'use strict';
   const parts = root.MACHINE_DSP_PARTS || (root.MACHINE_DSP_PARTS = []);

@@ -1,4 +1,4 @@
-/* Machine Studio DSP — part 4: pitch-synchronous resynthesis (TD-PSOLA).
+/* Auto-Toon DSP — part 4: pitch-synchronous resynthesis (TD-PSOLA).
    The voice is cut into grains two periods long, centred on pitch marks, and the grains are laid
    back down closer together (higher) or further apart (lower). The grain itself is untouched, so
    the formants - the singer's identity - stay put; resampling the grain moves the formants on purpose.

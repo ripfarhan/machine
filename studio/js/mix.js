@@ -1,4 +1,4 @@
-/* Machine Studio — the vocal chain and master bus, built from stock Web Audio nodes so the same
+/* Auto-Toon — the vocal chain and master bus, built from stock Web Audio nodes so the same
    graph runs live and inside an OfflineAudioContext for export.
    vocal in -> gate/rider automation -> low cut -> de-esser -> EQ -> compressor -> saturation -> filter
             -> dry + width (micro-shift) + delay send + reverb send (returns ducked while singing)

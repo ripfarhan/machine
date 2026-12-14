@@ -1,4 +1,4 @@
-/* Machine Studio DSP — part 1: FFT, helpers, scales, key detection, WAV.
+/* Auto-Toon DSP — part 1: FFT, helpers, scales, key detection, WAV.
    Every part is a self-contained function of D so the same source runs on the
    page, inside the render worker (rebuilt from Function.toString) and in Node. */
 (function (root) {

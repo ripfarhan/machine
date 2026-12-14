@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Machine Studio — Vocal Tune</title>
+<title>Auto-Toon</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
@@ -11,7 +11,7 @@
 </head>
 <body>
 <header class="bar">
-  <div class="brand"><b>MACHINE</b><span>STUDIO</span></div>
+  <div class="brand"><b>AUTO-TOON</b></div>
 
   <div class="grp">
     <div class="menu">
@@ -49,7 +49,7 @@
     <button class="btn" id="btnBeat" title="Load a beat to sing over">+ Beat</button>
     <input type="file" id="fileVocal" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg,.aif,.aiff" hidden>
     <input type="file" id="fileBeat" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg,.aif,.aiff" hidden>
-    <input type="file" id="fileProject" accept=".mstudio,application/octet-stream" hidden>
+    <input type="file" id="fileProject" accept=".toon,.mstudio,application/octet-stream" hidden>
   </div>
 
   <div class="grp transport">
@@ -193,7 +193,7 @@
   <div class="hbox" style="max-width:520px">
     <h2>Recording needs the full app</h2>
     <p>This preview runs inside Claude, and Claude does not let pages use the microphone. Everything else works here.</p>
-    <p>To record, open Machine Studio itself: download the <b>machine</b> repo from GitHub (branch <b>claude/autotune-daw-dev-zgunau</b>, green Code button → Download ZIP), unzip, and double-click <b>studio/index.html</b> in Chrome or Edge. Allow the microphone when it asks, then press <b>● REC</b>.</p>
+    <p>To record, open Auto-Toon itself at <a href="https://autotoon.vercel.app" target="_blank" rel="noopener">autotoon.vercel.app</a>, allow the microphone when it asks, and press <b>● REC</b>.</p>
     <button class="btn" id="micHelpClose">OK</button>
   </div>
 </div>

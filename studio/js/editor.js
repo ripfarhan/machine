@@ -1,4 +1,4 @@
-/* Machine Studio — the pitch editor: overview strip, time ruler, piano roll with note blobs,
+/* Auto-Toon — the pitch editor: overview strip, time ruler, piano roll with note blobs,
    the sung line and the tuned line. All drawing and pointer handling; edits go back through `api`. */
 (function () {
   'use strict';

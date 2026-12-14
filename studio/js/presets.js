@@ -1,4 +1,4 @@
-/* Machine Studio — the preset library.
+/* Auto-Toon — the preset library.
    Every preset sets the tuning feel, the vocal chain and the stack in one go, starting from the chain
    defaults (mix.js) so a preset always sounds the same whatever was set before. Key and scale are kept.
 

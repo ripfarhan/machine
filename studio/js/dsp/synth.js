@@ -1,4 +1,4 @@
-/* Machine Studio DSP — part 5: a small formant singer. Used for the built-in demo take and for the tests. */
+/* Auto-Toon DSP — part 5: a small formant singer. Used for the built-in demo take and for the tests. */
 (function (root) {
   'use strict';
   const parts = root.MACHINE_DSP_PARTS || (root.MACHINE_DSP_PARTS = []);

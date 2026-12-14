@@ -1,4 +1,4 @@
-/* Machine Studio — live tune: real-time pitch correction for the monitoring path (hear yourself tuned
+/* Auto-Toon — live tune: real-time pitch correction for the monitoring path (hear yourself tuned
    in the headphones while recording; the take itself is re-tuned offline afterwards).
 
    Method

@@ -1,4 +1,4 @@
-/* Machine Studio — app: state, audio engine, render worker, panels, undo, export, recording, session. */
+/* Auto-Toon — app: state, audio engine, render worker, panels, undo, export, recording, session. */
 (function () {
   'use strict';
   const D = window.MachineDSP, Mix = window.MachineMix;
@@ -1541,7 +1541,7 @@
     $('empty').hidden = false; syncAll(); renderNotePanel(); renderMixer(); editor.draw(); showTime(); status('New session.');
   }
 
-  // ---------- project files (.mstudio: settings + the take + the beat in one file) ----------
+  // ---------- project files (.toon: settings + the take + the beat in one file) ----------
   async function saveProject() {
     if (!S.vocal && !S.beat) { status('Nothing to save yet.'); return; }
     const meta = { app: 'machine-studio', v: 1, state: S.last || snapshot(), vocal: S.vocal ? { name: S.vocal.name, sr: S.vocal.sr, n: S.vocal.x.length } : null, beat: S.beat && S.beat.bytes ? { name: S.beat.name, n: S.beat.bytes.byteLength } : null };
@@ -1551,7 +1551,7 @@
     const pad = (4 - (js.length % 4)) % 4; if (pad) parts.push(new Uint8Array(pad));
     if (S.vocal) parts.push(S.vocal.x);
     if (meta.beat) parts.push(new Uint8Array(S.beat.bytes));
-    const name = ((S.vocal || S.beat).name || 'project').replace(/\.[^.]+$/, '') + '.mstudio';
+    const name = ((S.vocal || S.beat).name || 'project').replace(/\.[^.]+$/, '') + '.toon';
     downloadBlob(new Blob(parts, { type: 'application/octet-stream' }), name);
     status('Project saved as ' + name + ' — open it again with File → Open project.');
   }
@@ -1559,7 +1559,7 @@
     try {
       busy('Opening ' + file.name + '…', 0.1);
       const buf = await file.arrayBuffer(), h = new Uint32Array(buf, 0, 3);
-      if (h[0] !== 0x5054534d) throw new Error('not a Machine Studio project');
+      if (h[0] !== 0x5054534d) throw new Error('not an Auto-Toon project');
       const jl = h[2], meta = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 12, jl)));
       let at = 12 + jl + (4 - (jl % 4)) % 4;
       await ensureCtx(); if (rec) stopRec(true); pause(); S.token++;
@@ -1783,13 +1783,13 @@
   const dropKind = e => { if (!S.vocal) return 'vocal'; const r = stage.getBoundingClientRect(); return e.clientX - r.left < r.width / 2 ? 'vocal' : 'beat'; };
   ['dragenter', 'dragover'].forEach(t => stage.addEventListener(t, e => {
     e.preventDefault(); stage.classList.add('drag');
-    stage.dataset.drop = !S.vocal ? 'Drop the vocal (or a .mstudio project)' : dropKind(e) === 'vocal' ? '◀ Replace the vocal' : 'Load as the beat ▶';
+    stage.dataset.drop = !S.vocal ? 'Drop the vocal (or a .toon project)' : dropKind(e) === 'vocal' ? '◀ Replace the vocal' : 'Load as the beat ▶';
   }));
   stage.addEventListener('dragleave', e => { if (!stage.contains(e.relatedTarget)) stage.classList.remove('drag'); });
   stage.addEventListener('drop', e => {
     e.preventDefault(); stage.classList.remove('drag');
     const f = e.dataTransfer.files[0]; if (!f) return;
-    if (/\.mstudio$/i.test(f.name)) openProject(f);
+    if (/\.(toon|mstudio)$/i.test(f.name)) openProject(f);
     else if (dropKind(e) === 'beat') loadBeatFile(f); else loadVocalFile(f);
   });
 

@@ -1,10 +1,12 @@
-# Machine Studio — Vocal Tune
+# Auto-Toon
 
 A browser vocal tuner and mini-DAW. Drop in a vocal (or record one), and it reads the pitch, finds the
 key, pulls every note into tune, and sets up a vocal chain. Then everything is editable: the notes on a
 piano roll, the tuning feel, the mix, and stacked doubles and harmonies.
 
-No build step, no server, no dependencies, nothing uploaded. Open `studio/index.html` in Chrome or Edge.
+No build step, no server, no dependencies, nothing uploaded.
+
+**Open it: https://autotoon.vercel.app** (or open `studio/index.html` in Chrome or Edge).
 
 ## Using it
 
@@ -13,7 +15,7 @@ No build step, no server, no dependencies, nothing uploaded. Open `studio/index.
    single notes). Pick a **preset** (59 of them, see below) — or step through them with ‹ › or `[` `]`.
 3. **Load beat** to hear the vocal in context. Its tempo and key are read too; the key guess uses both.
 4. Edit, then **Export**: full mix, vocal with effects, the dry tuned vocal, or stems (24-bit WAV).
-5. **☰ → Save project** (Ctrl+S) writes one `.mstudio` file with the take, the beat and every setting.
+5. **☰ → Save project** (Ctrl+S) writes one `.toon` file with the take, the beat and every setting.
 
 The session (take, beat, every setting and edit) is also kept in the browser and restored on reload.
 

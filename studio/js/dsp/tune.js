@@ -1,4 +1,4 @@
-/* Machine Studio DSP — part 3: the correction curve (what pitch every frame should end up at). */
+/* Auto-Toon DSP — part 3: the correction curve (what pitch every frame should end up at). */
 (function (root) {
   'use strict';
   const parts = root.MACHINE_DSP_PARTS || (root.MACHINE_DSP_PARTS = []);
