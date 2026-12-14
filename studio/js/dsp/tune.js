@@ -16,7 +16,8 @@
         vibrato: 1,                                    // 0 = flatten the singer's vibrato, 2 = double it
         glide: 0,                                      // ms of slide between two joined notes
         transpose: 0, formant: 0,
-        vibDepth: 0, vibRate: 5.5, vibDelay: 250       // synthetic vibrato (cents, Hz, ms)
+        vibDepth: 0, vibRate: 5.5, vibDelay: 250,      // synthetic vibrato (cents, Hz, ms)
+        fmDepth: 0, fmRate: 0.5                        // formant wobble: slow LFO on the throat size (st, Hz)
       };
     };
     D.tuneMask = function (P) { return P.custom ? P.custom.slice() : D.scaleMask(P.key, P.scale); };
@@ -116,7 +117,7 @@
           }
           for (let t = nt.s; t < nt.e; t++) {
             if (!midi[t]) continue;
-            fo[t] = (P.formant || 0) + (nt.formant || 0);
+            fo[t] = (P.formant || 0) + (nt.formant || 0) + (P.fmDepth ? P.fmDepth * Math.sin(2 * Math.PI * (P.fmRate || 0.5) * t * dt) : 0);
             gain[t] = nt.gain || 0;
           }
         }

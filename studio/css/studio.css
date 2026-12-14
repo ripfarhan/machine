@@ -65,7 +65,7 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 340px}
 
 .panel{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
 .tabs{display:flex;border-bottom:1px solid var(--line)}
-.tabs button{flex:1;background:none;border:0;border-bottom:2px solid transparent;padding:10px 4px;cursor:pointer;font:600 11px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.tabs button{flex:1;min-width:0;background:none;border:0;border-bottom:2px solid transparent;padding:10px 4px;cursor:pointer;font:600 11px var(--mono);letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
 .tabs button.on{color:var(--fg);border-bottom-color:var(--hot)}
 .tab{display:none;flex:1;min-height:0;overflow-y:auto;padding:12px;flex-direction:column;gap:10px}
 .tab.on{display:flex}
@@ -166,6 +166,15 @@ input[type=range]:hover::-webkit-slider-thumb{background:var(--hot)}
 .strip .ms button.m.on{background:var(--amber);color:#1a1000;border-color:var(--amber)}
 .strip .ms button.s.on{background:var(--cyan);color:#021a1f;border-color:var(--cyan)}
 .strip.dim{opacity:.45}
+/* lab */
+.tabs button.labtab{color:var(--lime)}
+.steps{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:3px}
+.steps button{height:26px;border:1px solid var(--line2);background:var(--panel);border-radius:2px;cursor:pointer;padding:0}
+.steps button:nth-child(4n+1){border-color:var(--dim)}
+.steps button.on{background:var(--lime);border-color:var(--lime)}
+.labgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.labgrid .btn{white-space:normal;text-align:left;line-height:1.25;padding:7px 9px}
+.btn.dice{background:linear-gradient(90deg,var(--hot),var(--cyan));border:0;color:#0d0a11;font-weight:700}
 /* help */
 .help{position:fixed;inset:0;background:rgba(5,3,8,.7);z-index:30;display:flex;align-items:center;justify-content:center;padding:16px}
 .hbox{background:var(--panel);border:1px solid var(--line2);border-radius:4px;padding:18px 20px;max-width:760px;width:100%;max-height:90vh;overflow:auto;display:flex;flex-direction:column;gap:12px}

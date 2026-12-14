@@ -41,6 +41,11 @@
         <button data-e="fadeout">Fade out over the range</button>
         <button data-e="up">Range +3 dB</button>
         <button data-e="down">Range −3 dB</button>
+        <p class="popnote">Experimental, on the range:</p>
+        <button data-e="reverse">Reverse</button>
+        <button data-e="tapestop">Tape stop</button>
+        <button data-e="stutter">Stutter (1/16 repeats)</button>
+        <button data-e="swell">Reverse-reverb swell into the range</button>
         <hr>
         <button data-e="split">Split note at playhead <kbd>S</kbd></button>
         <button data-e="all">Select all notes <kbd>Ctrl A</kbd></button>
@@ -140,12 +145,14 @@
       <button data-tab="note">Notes</button>
       <button data-tab="mix">Mix</button>
       <button data-tab="stack">Stack</button>
+      <button data-tab="lab" class="labtab">Lab</button>
     </nav>
     <div class="tab on" id="tab-presets"></div>
     <div class="tab" id="tab-tune"></div>
     <div class="tab" id="tab-note"></div>
     <div class="tab" id="tab-mix"></div>
     <div class="tab" id="tab-stack"></div>
+    <div class="tab" id="tab-lab"></div>
   </aside>
 </main>
 

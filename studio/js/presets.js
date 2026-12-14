@@ -47,7 +47,7 @@
     custom: { name: 'Voice', mode: 'semi', amount: 0, cents: 0, formant: 0, level: -10, pan: 0, delay: 10 }
   };
 
-  const CATS = ['Natural', 'Pop', 'R&B', 'Hip-hop', 'Trap & melodic', 'Afro & Latin', 'Desi', 'Vintage', 'Creative FX', 'Utility'];
+  const CATS = ['Experimental', 'Natural', 'Pop', 'R&B', 'Hip-hop', 'Trap & melodic', 'Afro & Latin', 'Desi', 'Vintage', 'Creative FX', 'Utility'];
 
   const P = (o) => Object.assign({ tune: {}, mix: {}, voices: [] }, o);
   const LIST = [
@@ -374,6 +374,47 @@
       mix: { sat: { on: true, drive: 0.55, mode: 'crush' }, filter: { on: true, lo: 120, hi: 7000, res: 2 }, comp: { thresh: -24, ratio: 5, makeup: 5 },
         delay: { sync: '1/16', fb: 0.3, level: -18 }, reverb: { type: 'room', decay: 0.8, level: -20 } } }),
 
+    // ---------------- Experimental (the Lab tools) ----------------
+    P({ id: 'talkbox', cat: 'Experimental', name: 'Talkbox', ref: 'Roger Troutman, Daft Punk',
+      desc: 'Your words played by a synth that follows your tuned melody. Funk robot.',
+      why: 'A talkbox puts a synth through the singer\'s mouth; a vocoder fed with the tuned melody as carrier is the studio version. Consonants mixed back for clarity.',
+      tune: { retune: 0, humanize: 0, vibrato: 0 },
+      mix: { vocoder: { on: true, carrier: 'melody', wave: 'sawtooth', oct: 0, level: 0, dry: -60, sib: -8 }, comp: { thresh: -24, ratio: 4, makeup: 5 }, eq: { presG: 2, airG: 3 },
+        delay: { sync: '1/8d', fb: 0.25, level: -20 }, reverb: { type: 'plate', decay: 1.4, level: -17 } } }),
+    P({ id: 'vocchoir', cat: 'Experimental', name: 'Vocoder choir', ref: 'Imogen Heap "Hide and Seek"',
+      desc: 'Every sung note becomes a full chord of your own voice-shaped synth. Hymn from another planet.',
+      why: 'That record is a vocoder/harmonizer (the NPR correction), not Auto-Tune: the voice shapes a chord. Here each note gets its scale triad as carrier.',
+      tune: { retune: 10, humanize: 0.2 },
+      mix: { vocoder: { on: true, carrier: 'triad', wave: 'sawtooth', oct: 0, level: 0, dry: -60, sib: -12 }, comp: { thresh: -24, ratio: 3, makeup: 3 }, eq: { mudG: -2, airG: 3 },
+        delay: { on: false }, reverb: { type: 'hall', decay: 3.2, pre: 30, level: -12 } } }),
+    P({ id: 'monk', cat: 'Experimental', name: 'Drone monk', ref: 'ambient, dark techno vocals',
+      desc: 'Words carved into a low drone on the key note. Hypnotic, ritual.',
+      why: 'A drone carrier (root, fifth, octave below) ignores the melody completely, so only the rhythm and vowels of the words survive.',
+      tune: { retune: 0, humanize: 0 },
+      mix: { vocoder: { on: true, carrier: 'drone', wave: 'sawtooth', oct: 0, level: -3, dry: -26, sib: -14 }, sat: { on: true, drive: 0.3, mode: 'tube' },
+        delay: { sync: '1/4', fb: 0.45, tone: 1800, level: -16 }, reverb: { type: 'hall', decay: 4.5, level: -11 } } }),
+    P({ id: 'glitch', cat: 'Experimental', name: 'Glitch gate', ref: 'trance gates, glitch-hop',
+      desc: 'The vocal chopped into a sixteenth-note pattern with the echoes ringing through the holes.',
+      why: 'A tempo-locked gate before the time effects: the cuts are hard but the dotted echo and plate fill them in rhythm.',
+      tune: { retune: 0, humanize: 0, vibrato: 0 },
+      mix: { tgate: { on: true, steps: [1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 0], rate: '1/16', depth: 1, smooth: 3 }, comp: { thresh: -26, ratio: 5, makeup: 6 }, eq: { presG: 3, airG: 4 },
+        delay: { sync: '1/8d', fb: 0.4, level: -15 }, reverb: { type: 'plate', decay: 1.8, level: -14 } },
+      voices: [{ k: 'octUp', level: -16 }] }),
+    P({ id: 'alien', cat: 'Experimental', name: 'Alien throat', ref: 'sci-fi, experimental pop',
+      desc: 'The throat slowly grows and shrinks while the pitch warbles. Not quite human.',
+      why: 'A slow LFO on the formant (±2.5 st at 0.3 Hz) changes the apparent size of the singer; fast made vibrato on top.',
+      tune: { retune: 0, humanize: 0, vibrato: 0, fmDepth: 2.5, fmRate: 0.3, vibDepth: 45, vibRate: 6.8, vibDelay: 120 },
+      mix: { sat: { on: true, drive: 0.3, mode: 'crush' }, width: { on: true, amt: 0.5 }, eq: { presG: 2, airG: 4 },
+        delay: { sync: '1/8', fb: 0.35, level: -18 }, reverb: { type: 'hall', decay: 3.0, level: -13 } },
+      voices: [{ k: 'octDn', level: -14, formant: -2 }] }),
+    P({ id: 'chopwob', cat: 'Experimental', name: 'Broken radio choir', ref: 'hyperpop, digicore',
+      desc: 'Phone-filtered triad vocoder, chopped in 32nds, with a wobbling throat. Maximum weird.',
+      why: 'Stacks three Lab tools: chord vocoder for harmony, a band-pass for the broken-speaker tone, a fast gate for the glitch.',
+      tune: { retune: 0, humanize: 0, fmDepth: 1.5, fmRate: 1.2 },
+      mix: { vocoder: { on: true, carrier: 'triad', wave: 'square', oct: 0, level: -9, dry: -20, sib: -14 }, filter: { on: true, lo: 400, hi: 4200, res: 5 },
+        tgate: { on: true, steps: [1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 1, 1, 0, 1], rate: '1/32', depth: 0.9, smooth: 2 }, sat: { on: true, drive: 0.4, mode: 'fuzz' },
+        delay: { sync: '1/16', fb: 0.3, level: -18 }, reverb: { type: 'room', decay: 1.2, level: -16 } } }),
+
     // ---------------- Utility ----------------
     P({ id: 'dry', cat: 'Utility', name: 'Tune only — no effects', desc: 'Just the tuning. Nothing else touches the sound.',
       why: 'For checking the tuning on its own or sending to another DAW.',
@@ -416,7 +457,8 @@
     }
     if (scope === 'all' || scope === 'mix') {
       const m = defMix();
-      for (const k of Object.keys(preset.mix || {})) Object.assign(m[k], preset.mix[k]);
+      const pm = JSON.parse(JSON.stringify(preset.mix || {}));
+      for (const k of Object.keys(pm)) Object.assign(m[k], pm[k]);
       for (const k of KEEP_MIX) m[k] = Object.assign({}, cur.mix[k]);
       if (!preset.mix || !preset.mix.gate) m.gate = Object.assign({}, cur.mix.gate);
       if (!preset.mix || !preset.mix.rider) m.rider = Object.assign({}, cur.mix.rider);
@@ -438,6 +480,9 @@
     if (d.on) bits.push('echo ' + (d.sync !== 'off' ? d.sync : d.time + ' ms'));
     const r = Object.assign({ on: true, type: 'plate', decay: 1.6 }, m.reverb);
     if (r.on) bits.push(r.type + ' ' + r.decay + ' s');
+    if (m.vocoder && m.vocoder.on) bits.push('vocoder ' + m.vocoder.carrier);
+    if (m.tgate && m.tgate.on) bits.push('gate ' + m.tgate.rate);
+    if (t.fmDepth) bits.push('wobble');
     if (p.voices && p.voices.length) bits.push(p.voices.length + (p.voices.length > 1 ? ' voices' : ' voice'));
     return bits.join(' · ');
   }

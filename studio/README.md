@@ -10,7 +10,7 @@ No build step, no server, no dependencies, nothing uploaded. Open `studio/index.
 
 1. **Load vocal** (wav, mp3, m4a, flac, ogg), **●** to record with the mic, or *Try the demo take*.
 2. The key is detected (change it in the top bar, or click the piano keys in **Tune** to allow or forbid
-   single notes). Pick a **preset** (53 of them, see below) — or step through them with ‹ › or `[` `]`.
+   single notes). Pick a **preset** (59 of them, see below) — or step through them with ‹ › or `[` `]`.
 3. **Load beat** to hear the vocal in context. Its tempo and key are read too; the key guess uses both.
 4. Edit, then **Export**: full mix, vocal with effects, the dry tuned vocal, or stems (24-bit WAV).
 5. **File → Save project** (Ctrl+S) writes one `.mstudio` file with the take, the beat and every setting.
@@ -85,14 +85,28 @@ fuzz, bit-crush) → creative filter (phone, radio, underwater, cassette) → wi
 delay (free or tempo-locked) → reverb (room / plate / hall) → limiter. Delay and reverb can **duck** while
 you sing, so they bloom in the gaps. Double-click any control to reset it.
 
+### Lab (experimental)
+
+- **Dice** — rolls a whole new sound (echo, space, colour, filter, width, gate, sometimes a vocoder or a stack).
+- **Vocoder / talkbox** — your words played by a synth: following your tuned melody (talkbox), as a chord
+  on every note (the "Hide and Seek" choir), power chords, or a drone on the key note.
+- **Rhythm gate** — 16-step pattern locked to the tempo chops the vocal before its echoes, so tails ring on.
+- **Wobble** — a slow LFO on the throat size (formant) plus made vibrato: alien.
+- **Melody mutator** — re-sing in another mode (minor → major, dorian, phrygian…), flip upside down,
+  backwards melody, mutate 30%, octave jumps, diatonic up/down, one-note robot, back to what you sang.
+- **Range FX** on a ruler range — reverse, tape stop, 1/16 stutter, reverse-reverb swell into the first word.
+- Six **Experimental** presets use them: Talkbox, Vocoder choir, Drone monk, Glitch gate, Alien throat,
+  Broken radio choir.
+
 ### Presets
 
-53 presets in ten groups, each setting the tuning feel, the chain and the stack, with a short *why* and a
+59 presets in eleven groups, each setting the tuning feel, the chain and the stack, with a short *why* and a
 *think:* reference. Apply everything, or only the tuning, the mix or the stack. Save your own (kept in
 the browser, exportable as a file).
 
 | group | presets |
 |---|---|
+| Experimental | Talkbox, Vocoder choir, Drone monk, Glitch gate, Alien throat, Broken radio choir |
 | Natural | Invisible tuning, Ballad, Singer-songwriter, Gospel / worship, Close & dry (bedroom) |
 | Pop | Pop polish, Big chorus, K-pop stack, Dance topline, 80s plate, Psych indie double |
 | R&B | R&B silk, After-hours R&B, Neo-soul warm, Slow jam harmonies |

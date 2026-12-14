@@ -20,6 +20,9 @@
       sat: { on: false, drive: 0.25, mode: 'tape' },
       filter: { on: false, lo: 20, hi: 20000, res: 0 },
       width: { on: false, amt: 0.4 },
+      // experimental
+      vocoder: { on: false, carrier: 'melody', wave: 'sawtooth', oct: 0, level: 0, dry: -60, sib: -10 },
+      tgate: { on: false, steps: [1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 0], rate: '1/16', depth: 1, smooth: 4 },
       delay: { on: true, time: 340, sync: 'off', fb: 0.28, tone: 3600, wide: true, level: -18, duck: 0 },
       reverb: { on: true, type: 'plate', decay: 1.6, pre: 25, tone: 7000, level: -15, duck: 0 },
       vocal: { level: 0, pan: 0, mute: false, solo: false },   // the vocal bus: lead + stack, after the chain
@@ -132,6 +135,22 @@
     lfoL.start(0); lfoR.start(0);
     wPL.pan.value = -1; wPR.pan.value = 1;
     const dDuck = G(), rDuck = G();
+    /* vocoder: the vocal's spectrum (20 bands, envelope-followed) is printed onto a synth carrier that the
+       app plays along the tuned melody or as chords. Envelope = |band| through a 2-pole 30 Hz low-pass,
+       wired straight into the gain of the matching carrier band. The vocal's own hiss above 5 kHz is
+       mixed back in so consonants stay intelligible. */
+    const tgate = G(), dryMix = G(), carrierIn = G(), vocOut = G(0), vocSib = BQ('highpass', 5000, BW), vocSibG = G(0), anIn = G();
+    const absCurve = new Float32Array(1025); for (let i = 0; i < 1025; i++) absCurve[i] = Math.abs(i / 512 - 1);
+    const NB = 20;
+    for (let b = 0; b < NB; b++) {
+      const f = 140 * Math.pow(7500 / 140, b / (NB - 1)), Q = 5;
+      const ab = BQ('bandpass', f, Q), rect = ctx.createWaveShaper(), e1 = BQ('lowpass', 30, BW), e2 = BQ('lowpass', 30, BW), eg = G(14);
+      rect.curve = absCurve;
+      anIn.connect(ab); ab.connect(rect); rect.connect(e1); e1.connect(e2); e2.connect(eg);
+      const cb = BQ('bandpass', f, Q), cg = G(0);
+      carrierIn.connect(cb); cb.connect(cg); eg.connect(cg.gain); cg.connect(vocOut);
+    }
+    let vocLive = false;
     // delay: two cross-fed lines (ping-pong)
     const dSend = G(0), dIn = G(), dL = DL(2.5, 0.34), dR = DL(2.5, 0.34), dToneL = BQ('lowpass', 3600, BW), dToneR = BQ('lowpass', 3600, BW);
     const dFbL = G(0.3), dFbR = G(0.3), dPanL = ctx.createStereoPanner(), dPanR = ctx.createStereoPanner(), dHp = BQ('highpass', 180, BW);
@@ -148,7 +167,9 @@
     hpf2.connect(lo1); lo1.connect(lo2); lo2.connect(loDelay); loDelay.connect(deSum);
     hpf2.connect(hi1); hi1.connect(hi2); hi2.connect(deComp); deComp.connect(deComp2); deComp2.connect(deSum);
     deSum.connect(eqLow); eqLow.connect(eqMud); eqMud.connect(eqPres); eqPres.connect(eqAir);
-    eqAir.connect(comp); comp.connect(compTrim); compTrim.connect(sat); sat.connect(fLo); fLo.connect(fHi); fHi.connect(dry);
+    eqAir.connect(comp); comp.connect(compTrim); compTrim.connect(sat); sat.connect(fLo); fLo.connect(fHi); fHi.connect(tgate);
+    tgate.connect(dryMix); dryMix.connect(dry);
+    tgate.connect(vocSib); vocSib.connect(vocSibG); vocSibG.connect(vocOut); vocOut.connect(dry);
     dry.connect(fader);
     dry.connect(wSend); wSend.connect(wL); wSend.connect(wR); wL.connect(wPL); wR.connect(wPR); wPL.connect(fader); wPR.connect(fader);
     dry.connect(dSend); dSend.connect(dHp); dHp.connect(dIn); dIn.connect(dL);
@@ -192,6 +213,11 @@
       set(fLo.frequency, fOn ? fl.lo : 10); set(fHi.frequency, fOn ? fl.hi : 22000);
       fLo.Q.value = fHi.Q.value = fOn ? BW + (fl.res || 0) : BW;
       set(wSend.gain, m.width.on ? m.width.amt * 0.7 : 0);
+      const vc = m.vocoder || { on: false };
+      if (vc.on !== vocLive) { vocLive = !!vc.on; if (vocLive) tgate.connect(anIn); else tgate.disconnect(anIn); }
+      set(dryMix.gain, vc.on ? (vc.dry <= -60 ? 0 : dbToLin(vc.dry)) : 1);
+      set(vocOut.gain, vc.on ? dbToLin(vc.level) : 0);
+      set(vocSibG.gain, vc.on ? (vc.sib <= -40 ? 0 : dbToLin(vc.sib)) : 0);
       const d = m.delay;
       let dt = d.time / 1000;
       if (d.sync !== 'off' && env.bpm) dt = 60 / env.bpm * SYNC[d.sync];
@@ -221,7 +247,7 @@
       for (const n of eqNodes) { n.getFrequencyResponse(freqs, mag, ph); for (let i = 0; i < tot.length; i++) tot[i] += 20 * Math.log10(Math.max(mag[i], 1e-6)); }
       return tot;
     }
-    return { vocalIn, beatIn, out, gate, dDuck, rDuck, comp, deComp, limiter, apply, eqResponse, meterVocal, meterBeat };
+    return { vocalIn, beatIn, out, gate, dDuck, rDuck, tgate, carrierIn, comp, deComp, limiter, apply, eqResponse, meterVocal, meterBeat };
   }
 
   /* Measure the look-ahead of the browser's compressor and of the whole vocal chain by pushing an
@@ -239,7 +265,7 @@
     try {
       comp = await peakAt((off, src) => { const c = off.createDynamicsCompressor(); c.threshold.value = 0; c.ratio.value = 1; c.knee.value = 0; src.connect(c); c.connect(off.destination); });
       const neutral = defaults();
-      for (const k of ['gate', 'rider', 'hpf', 'deess', 'eq', 'comp', 'sat', 'filter', 'width', 'delay', 'reverb']) neutral[k].on = false;
+      for (const k of ['gate', 'rider', 'hpf', 'deess', 'eq', 'comp', 'sat', 'filter', 'width', 'vocoder', 'tgate', 'delay', 'reverb']) neutral[k].on = false;
       neutral.master.limit = false; neutral.beat.level = 0;
       // the beat path is given zero compensation here, so its peak shows the limiter alone
       const lim = await peakAt((off, src) => { const ch = create(off, { comp, chain: 0 }); ch.apply(neutral); src.connect(ch.beatIn); ch.out.connect(off.destination); });

@@ -101,7 +101,7 @@
     else if (S.chain) resetAuto(S.chain);
   }
   function resetAuto(chain) {
-    for (const p of [chain.gate.gain, chain.dDuck.gain, chain.rDuck.gain]) { p.cancelScheduledValues(0); p.setValueAtTime(1, chain.gate.context.currentTime); }
+    for (const p of [chain.gate.gain, chain.dDuck.gain, chain.rDuck.gain, chain.tgate.gain]) { p.cancelScheduledValues(0); p.setValueAtTime(1, chain.gate.context.currentTime); }
   }
   // gate / rider and the delay + reverb ducking, played as gain automation from the analysis frames
   function scheduleAuto(ctx, chain, when, vpos) {
@@ -118,6 +118,20 @@
       p.setValueCurveAtTime(c, start, c.length * hopSec);
     };
     one(chain.gate.gain, S.levelCurve);
+    // rhythm gate: a 16-step pattern locked to the bar grid, on the vocal before its echoes (so tails ring on)
+    const tg = S.mix.tgate, gp = chain.tgate.gain;
+    gp.cancelScheduledValues(0); gp.setValueAtTime(1, Math.max(0, ctx.currentTime));
+    if (tg && tg.on) {
+      const sd = spb() * ({ '1/8': 0.5, '1/16': 0.25, '1/32': 0.125 }[tg.rate] || 0.25), o = gridOrigin(), lo = 1 - tg.depth, sm = Math.max(0.001, tg.smooth / 1000);
+      const pos = vpos + S.vStart, end = Math.max(S.total(), pos) + 1;
+      let k = Math.floor((pos - o) / sd), prev = 1, cnt = 0;
+      for (; o + k * sd < end && cnt < 40000; k++, cnt++) {
+        const at = when + (o + k * sd - pos), v = tg.steps[((k % 16) + 16) % 16] ? 1 : lo;
+        if (v === prev) continue;
+        const a = Math.max(when, at);
+        gp.setValueAtTime(prev, a); gp.linearRampToValueAtTime(v, a + sm); prev = v;
+      }
+    }
     one(chain.dDuck.gain, S.duck && S.duck.d);
     one(chain.rDuck.gain, S.duck && S.duck.r);
   }
@@ -150,6 +164,21 @@
       add(S.bypass && !opt.offline ? S.bufs.orig : S.bufs.lead, chain.vocalIn, when, vpos, trackGain('lead'), 0, 'lead');
       if (!S.bypass || opt.offline) for (const v of S.voices) if (v.on && S.bufs[v.id]) add(S.bufs[v.id], chain.vocalIn, when + v.delay / 1000, vpos, trackGain('voice', v), v.pan, v.id);
       if (!opt.noAuto) scheduleAuto(ctx, chain, when, vpos);
+      if (S.mix.vocoder.on && S.carriers && S.an) {
+        const hopSec = S.an.hop / S.an.sr; let f = Math.floor(vpos / hopSec), start = when;
+        if (f < 0) { start = when - vpos; f = 0; }
+        const n = S.carriers.length;
+        S.carriers.forEach((curve, ci) => {
+          const c = curve.subarray(f); if (c.length < 2) return;
+          for (const det of [-7, 7]) {                    // two slightly detuned oscillators per voice
+            const o = ctx.createOscillator(), g = ctx.createGain();
+            o.type = S.mix.vocoder.wave || 'sawtooth'; o.detune.value = det + ci * 3; g.gain.value = 0.32 / Math.sqrt(n);
+            o.frequency.setValueAtTime(c[0], 0); o.frequency.setValueCurveAtTime(c, start, c.length * hopSec);
+            o.connect(g); g.connect(chain.carrierIn); o.start(Math.max(when, start - 0.05)); o.stop(start + c.length * hopSec + 0.1);
+            nodes.push({ id: 'voc', src: o, g, p: g });
+          }
+        });
+      }
       // punch-in: the old take is silent inside the range being replaced
       if (opt.punch) for (const n of nodes) {
         const a = when + (opt.punch.a - pos), b = when + (opt.punch.b - pos), lvl = n.g.gain.value;
@@ -378,7 +407,7 @@
     if (mx > 0) for (let i = 0; i < pk.length; i++) pk[i] /= mx;
     return pk;
   }
-  let restoreNotes = null, afterAnalysis = null;
+  let restoreNotes = null, afterAnalysis = null, offAfterEdit = null;
   // mode: undefined = new take (clears undo), 'restore' = notes given (session / project), 'edit' = audio edit (undoable), 'swap' = undo/redo
   async function loadVocal(x, sr, name, restore, mode, audioId) {
     await ensureCtx();
@@ -408,7 +437,7 @@
     S.autoGain = cnt ? D.clamp(-20 - acc / cnt, -12, 30) : 0;
     const ent = AUD.get(S.audioId); if (ent) ent.an = an;
     const mode = afterAnalysis || 'new';
-    if (restoreNotes) { S.notes = restoreNotes.filter(n => n.e <= an.frames && n.s < n.e); S.nid = S.notes.reduce((a, n) => Math.max(a, n.id + 1), S.nid || 1); if (mode === 'edit') fillGaps(); if (mode === 'restore') detectKey(true); }
+    if (restoreNotes) { S.notes = restoreNotes.filter(n => n.e <= an.frames && n.s < n.e); S.nid = S.notes.reduce((a, n) => Math.max(a, n.id + 1), S.nid || 1); if (mode === 'edit') { const had = new Set(S.notes.map(n => n.id)); fillGaps(); if (offAfterEdit) { const [a, b] = offAfterEdit; S.notes.forEach(n => { if (!had.has(n.id) && n.s >= a - 2 && n.e <= b + 2) { n.off = true; n.edited = true; } }); } } offAfterEdit = null; if (mode === 'restore') detectKey(true); }
     else { detectKey(false); S.notes = []; resegment(); }
     restoreNotes = null; afterAnalysis = null;
     busy(null);
@@ -544,8 +573,28 @@
   function computeAll() {
     if (!S.an) return;
     S.corr = D.computeCorrection(S.an, S.notes, S.tune);
+    S.carriers = carrierCurves();
     S.hOut = []; S.hCurves = {};
     for (const v of S.voices) if (v.on) { const h = D.harmonyCurves(S.an, S.notes, S.tune, S.corr, v); S.hCurves[v.id] = h; S.hOut.push({ id: v.id, out: h.out }); }
+  }
+  /* vocoder carriers: one pitch curve (Hz per analysis frame) per synth voice.
+     melody = the tuned line itself; triad = a chord built on each note from the scale (1-3-5);
+     power = note, fifth and octave below; drone = the key's root and fifth, never moving. */
+  function carrierCurves() {
+    const v = S.mix.vocoder; if (!v || !v.on || !S.an || !S.corr) return null;
+    const T = S.an.frames, out = S.corr.out, mask = D.tuneMask(S.tune), tr = S.tune.transpose || 0, sh = 12 * (v.oct || 0);
+    const tgt = new Float32Array(T), mel = new Float32Array(T);
+    S.notes.forEach((n, i) => { for (let t = n.s; t < n.e && t < T; t++) tgt[t] = S.corr.targets[i] + tr; });
+    let lastT = 0, lastM = 0;
+    for (let t = 0; t < T; t++) { if (tgt[t]) lastT = tgt[t]; else tgt[t] = lastT; if (out[t]) lastM = out[t]; else mel[t] = lastM; if (out[t]) mel[t] = out[t]; }
+    const first = tgt.find(x => x) || 57, firstM = mel.find(x => x) || first;
+    for (let t = 0; t < T && !tgt[t]; t++) tgt[t] = first;
+    for (let t = 0; t < T && !mel[t]; t++) mel[t] = firstM;
+    const root = 48 + S.tune.key;
+    const voices = v.carrier === 'triad' ? [m => m, m => D.shiftDegrees(m, 2, mask), m => D.shiftDegrees(m, 4, mask)]
+      : v.carrier === 'power' ? [m => m, m => m + 7, m => m - 12]
+      : v.carrier === 'drone' ? [() => root, () => root + 7, () => root - 12] : [null];
+    return voices.map(f => { const c = new Float32Array(T); for (let t = 0; t < T; t++) c[t] = D.midiToHz((f ? f(tgt[t]) : mel[t]) + sh); return c; });
   }
   let renderTimer = 0, renderPending = false;
   function requestRender(now) {
@@ -612,7 +661,7 @@
   function syncAll() {
     for (const f of syncers) f();
     $('selKey').value = S.tune.key; $('selScale').value = S.tune.custom ? 'custom' : S.tune.scale;
-    const pr = findPreset(S.style); $('prName').textContent = pr ? pr.name : 'Custom';
+    const pr = findPreset(S.style); $('prName').textContent = pr ? pr.name : S.style === 'dice' ? '🎲 Rolled' : 'Custom';
     $('btnAB').classList.toggle('on', S.bypass); $('btnLoop').classList.toggle('on', S.loopOn);
     $('btnMetro').classList.toggle('on', S.metro); $('btnSnap').classList.toggle('on', S.snap);
     if (document.activeElement !== $('tempo')) $('tempo').value = Math.round(S.tempo * 10) / 10;
@@ -626,6 +675,8 @@
     else if (kind === 'level') { applyMix(); updateLevelCurve(); }
     else if (kind === 'live') { liveGains(); if (!$('mixer').hidden) renderMixer(); }
     else if (kind === 'duck') { applyMix(); updateLevelCurve(); }
+    else if (kind === 'voc') { applyMix(); computeAll(); if (S.play.playing && !rec) play(currentPos()); }
+    else if (kind === 'tgate') { if (S.play.playing && !rec) scheduleAuto(S.ctx, S.chain, S.ctx.currentTime + 0.03, currentPos() + 0.03 - S.vStart); }
     else if (kind === 'offset') { editor.draw(); showTime(); if (S.play.playing) play(currentPos()); }
   }
   function slider(host, o) {
@@ -969,6 +1020,125 @@
     const L = allPresets(); let i = L.findIndex(p => p.id === S.style);
     i = ((i < 0 ? (d > 0 ? -1 : 0) : i) + d + L.length) % L.length;
     applyPreset(L[i].id); status('Preset: ' + L[i].name + '  (' + L[i].cat + ')');
+  }
+
+  // ---------- lab: the experimental stuff ----------
+  const rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.floor(Math.random() * a.length)];
+  function buildLab() {
+    const host = $('tab-lab');
+    let s = el('div', 'sec'); s.append(Object.assign(el('h3'), { textContent: 'Dice' }));
+    s.append(el('p', null, 'Rolls a new sound: echo, space, colour, filter, width, gate, sometimes a vocoder or a stack. Keep rolling; undo goes back.'));
+    const db = el('button', 'btn dice', '🎲 Roll a sound'); db.addEventListener('click', dice); s.append(db); host.append(s);
+
+    const V = (k, kind) => ({ get: () => S.mix.vocoder[k], set: v => { S.mix.vocoder[k] = v; }, kind: kind || 'mix' });
+    s = section(host, 'Vocoder / talkbox', { get: () => S.mix.vocoder.on, set: v => { S.mix.vocoder.on = v; }, kind: 'voc' });
+    s.append(el('p', null, 'Your words played by a synth. Melody follows your tuned line (talkbox); triad turns every note into a chord (the "Hide and Seek" choir); power and drone go darker.'));
+    labPills(s, [['melody', 'melody'], ['triad', 'triad'], ['power', 'power'], ['drone', 'drone']], () => S.mix.vocoder.carrier, v => { S.mix.vocoder.carrier = v; }, 'voc');
+    labPills(s, [['sawtooth', 'saw'], ['square', 'square'], ['triangle', 'soft']], () => S.mix.vocoder.wave, v => { S.mix.vocoder.wave = v; }, 'voc');
+    slider(s, Object.assign({ label: 'Octave', min: -2, max: 1, step: 1, def: 0, fmt: v => (v > 0 ? '+' : '') + v }, V('oct', 'voc')));
+    slider(s, Object.assign({ label: 'Synth', min: -24, max: 12, step: 0.5, def: 0, fmt: dB }, V('level')));
+    slider(s, Object.assign({ label: 'Real voice', min: -60, max: 0, step: 1, def: -60, fmt: v => v <= -60 ? 'off' : dB(v), tip: 'Blend your own voice back under the vocoder.' }, V('dry')));
+    slider(s, Object.assign({ label: 'Consonants', min: -40, max: 0, step: 1, def: -10, fmt: v => v <= -40 ? 'off' : dB(v), tip: 'Your s, t and k on top so the words stay clear.' }, V('sib')));
+
+    s = section(host, 'Rhythm gate — stutter chop', { get: () => S.mix.tgate.on, set: v => { S.mix.tgate.on = v; }, kind: 'tgate' });
+    s.append(el('p', null, 'Chops the vocal in time with the tempo. Lit steps play, dark steps cut — the echo and reverb keep ringing through the gaps.'));
+    const grid = el('div', 'steps');
+    for (let i = 0; i < 16; i++) {
+      const b = el('button'); b.title = 'Step ' + (i + 1);
+      const sync = () => b.classList.toggle('on', !!S.mix.tgate.steps[i]);
+      b.addEventListener('click', () => { S.mix.tgate.steps[i] = S.mix.tgate.steps[i] ? 0 : 1; sync(); changed('tgate'); commit(); });
+      syncers.push(sync); grid.append(b);
+    }
+    s.append(grid);
+    const PAT = { trance: [1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 0], offbeat: [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0], stutter: [1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 1, 1, 0, 1], dotted: [1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 0] };
+    labPills(s, [['trance', 'trance'], ['offbeat', 'off-beat'], ['stutter', 'stutter'], ['dotted', 'dotted'], ['random', 'random']], () => '', v => { S.mix.tgate.steps = v === 'random' ? Array.from({ length: 16 }, (_, i) => i % 4 === 0 || Math.random() < 0.55 ? 1 : 0) : PAT[v].slice(); S.mix.tgate.on = true; }, 'tgate');
+    labPills(s, [['1/8', '1/8'], ['1/16', '1/16'], ['1/32', '1/32']], () => S.mix.tgate.rate, v => { S.mix.tgate.rate = v; }, 'tgate');
+    slider(s, Object.assign({ label: 'Depth', min: 0, max: 1, step: 0.01, def: 1, fmt: pct }, M('tgate', 'depth', 'tgate')));
+    slider(s, Object.assign({ label: 'Edge', min: 1, max: 40, step: 1, def: 4, fmt: v => v + ' ms', tip: 'Short = hard chop, long = pulsing.' }, M('tgate', 'smooth', 'tgate')));
+
+    s = el('div', 'sec'); s.append(Object.assign(el('h3'), { textContent: 'Wobble' })); host.append(s);
+    s.append(el('p', null, 'Throat that breathes in and out, pitch that warbles. Slow and deep gets alien.'));
+    slider(s, Object.assign({ label: 'Throat', min: 0, max: 4, step: 0.1, def: 0, fmt: v => v ? '±' + v.toFixed(1) + ' st' : 'off' }, T('fmDepth')));
+    slider(s, Object.assign({ label: 'Throat rate', min: 0.05, max: 8, step: 0.05, def: 0.5, fmt: v => v.toFixed(2) + ' Hz' }, T('fmRate')));
+    slider(s, Object.assign({ label: 'Warble', min: 0, max: 100, step: 1, def: 0, fmt: v => v ? v + ' c' : 'off', tip: 'Made vibrato on every held note.' }, T('vibDepth')));
+    slider(s, Object.assign({ label: 'Warble rate', min: 3, max: 8, step: 0.1, def: 5.5, fmt: v => v.toFixed(1) + ' Hz' }, T('vibRate')));
+
+    s = el('div', 'sec'); s.append(Object.assign(el('h3'), { textContent: 'Melody mutator' })); host.append(s);
+    s.append(el('p', null, 'Rewrites what you sang. Works on the selected notes, or all of them. Undo to get back.'));
+    const mrow = el('div', 'rowb'), msel = el('select');
+    Object.keys(D.SCALES).filter(k => k !== 'chromatic').forEach(k => msel.append(new Option(D.SCALES[k].name, k)));
+    const mb = el('button', 'btn sm', 'Re-sing in this mode'); mb.title = 'Every note keeps its place in the scale but moves into the new mode: a minor song sung in major, dorian, phrygian…';
+    mb.addEventListener('click', () => melodyOp('mode', msel.value)); mrow.append(msel, mb); s.append(mrow);
+    const g = el('div', 'labgrid');
+    [['invert', 'Flip upside down', 'Mirror the melody around the key note'], ['retro', 'Backwards melody', 'Same rhythm, the pitches in reverse order'],
+      ['mutate', 'Mutate 30%', 'Nudges a random third of the notes by a step or two'], ['octave', 'Octave jumps', 'Throws random notes up or down an octave'],
+      ['up', 'Up a scale step', 'Diatonic transpose: stays in key'], ['down', 'Down a scale step', 'Diatonic transpose: stays in key'],
+      ['mono', 'One-note robot', 'Every note on the key note: chant / drone rap'], ['reset', 'Back to what I sang', 'Clears the pitch rewrites']].forEach(([k, label, tip]) => {
+      const b = el('button', 'btn sm', label); b.title = tip; b.addEventListener('click', () => melodyOp(k)); g.append(b);
+    });
+    s.append(g);
+
+    s = el('div', 'sec'); s.append(Object.assign(el('h3'), { textContent: 'Range FX' })); host.append(s);
+    s.append(el('p', null, 'Drag a range on the time ruler first. These change the audio of the take (undoable).'));
+    const g2 = el('div', 'labgrid');
+    [['reverse', 'Reverse'], ['tapestop', 'Tape stop'], ['stutter', 'Stutter 1/16'], ['swell', 'Reverse-reverb swell']].forEach(([k, label]) => {
+      const b = el('button', 'btn sm', label); b.addEventListener('click', () => audioEdit(k)); g2.append(b);
+    });
+    s.append(g2);
+  }
+  function labPills(host, items, get, set, kind) {
+    const row = el('div', 'rowb');
+    items.forEach(([k, label]) => {
+      const b = el('button', 'pill', label);
+      const sync = () => b.classList.toggle('on', get() === k);
+      b.addEventListener('click', () => { set(k); syncAll(); changed(kind); commit(); });
+      syncers.push(sync); row.append(b);
+    });
+    host.append(row);
+  }
+  function melodyOp(kind, arg) {
+    if (!S.corr || !S.notes.length) { status('Load a vocal first.'); return; }
+    const all = kind === 'mode', sel = !all && S.sel.size ? S.notes.filter(n => S.sel.has(n.id)) : S.notes.slice();
+    const idx = new Map(S.notes.map((n, i) => [n, i])), mask = D.tuneMask(S.tune), off = (S.tune.ref || 0) / 100, key = S.tune.key;
+    const T0 = n => S.corr.targets[idx.get(n)] - off;           // grid pitch, without the tuning-ref offset
+    const tg = sel.map(T0), med = tg.slice().sort((a, b) => a - b)[tg.length >> 1] || 60;
+    const axis = Math.round((med - key) / 12) * 12 + key;          // the key note nearest the middle of the melody
+    const set = (n, m) => { n.manual = m + off; n.edited = true; n.off = false; };
+    let msg = '';
+    if (kind === 'mode') {
+      if (S.tune.custom) { status('Mode swap works from a named scale, not a custom one.'); return; }
+      const from = D.SCALES[S.tune.scale].steps, to = D.SCALES[arg].steps;
+      sel.forEach((n, i) => { const t = tg[i], r = Math.round(t), pc = ((r - key) % 12 + 12) % 12, j = from.indexOf(pc); if (j < 0) return; const k2 = Math.min(to.length - 1, Math.round(j * to.length / from.length)); set(n, r - pc + to[k2] + (t - r)); });
+      S.tune.scale = arg; msg = 'Re-sung in ' + D.NOTE_NAMES[key] + ' ' + D.SCALES[arg].name.toLowerCase() + '.';
+    } else if (kind === 'invert') { const mid = D.snapToScale(med, mask, 0); sel.forEach((n, i) => set(n, D.snapToScale(2 * mid - tg[i], mask, 0))); msg = 'Melody flipped around ' + D.noteName(mid) + ': highs become lows.'; }
+    else if (kind === 'retro') { const r = tg.slice().reverse(); sel.forEach((n, i) => set(n, r[i])); msg = 'Pitches played backwards, rhythm kept.'; }
+    else if (kind === 'mutate') { let c = 0; sel.forEach((n, i) => { if (Math.random() < 0.3) { set(n, D.shiftDegrees(tg[i], pick([-2, -1, 1, 2]), mask)); c++; } }); msg = 'Mutated ' + c + ' notes. Roll again for another.'; }
+    else if (kind === 'octave') { let c = 0; sel.forEach((n, i) => { if (Math.random() < 0.3) { set(n, tg[i] + pick([-12, 12])); c++; } }); msg = c + ' notes jumped an octave.'; }
+    else if (kind === 'up' || kind === 'down') { sel.forEach((n, i) => set(n, D.shiftDegrees(tg[i], kind === 'up' ? 1 : -1, mask))); msg = 'Moved ' + (kind === 'up' ? 'up' : 'down') + ' a scale step.'; }
+    else if (kind === 'mono') { sel.forEach(n => set(n, axis)); msg = 'Everything on ' + D.noteName(axis) + '.'; }
+    else if (kind === 'reset') { sel.forEach(n => { n.manual = null; }); msg = 'Back to the sung melody.'; }
+    syncAll(); requestRender(); commit(); renderNotePanel(); status(msg + ' (' + sel.length + ' notes)');
+  }
+  function dice() {
+    const m = S.mix;
+    m.sat = { on: Math.random() < 0.6, mode: pick(['tape', 'tube', 'fuzz', 'crush']), drive: +rnd(0.15, 0.6).toFixed(2) };
+    if (m.sat.mode === 'crush') m.sat.drive = +rnd(0.2, 0.45).toFixed(2);
+    m.delay = Object.assign(m.delay, { on: Math.random() < 0.9, sync: pick(['1/4', '1/8', '1/8d', '1/16', 'off']), time: Math.round(rnd(90, 600)), fb: +rnd(0.1, 0.6).toFixed(2), tone: Math.round(rnd(1500, 6000)), level: Math.round(rnd(-24, -12)), duck: +rnd(0, 0.7).toFixed(2) });
+    m.reverb = Object.assign(m.reverb, { on: Math.random() < 0.9, type: pick(['room', 'plate', 'hall']), decay: +rnd(0.6, 4.2).toFixed(1), pre: Math.round(rnd(0, 80)), tone: Math.round(rnd(2500, 11000)), level: Math.round(rnd(-24, -10)), duck: +rnd(0, 0.5).toFixed(2) });
+    const f = pick([[320, 3200, 4], [500, 4500, 3], [20, 700, 4], [200, 5500, 1], [900, 20000, 6], [20, 1800, 8]]);
+    m.filter = Math.random() < 0.25 ? { on: true, lo: f[0], hi: f[1], res: f[2] } : Object.assign(m.filter, { on: false });
+    m.width = { on: Math.random() < 0.5, amt: +rnd(0.2, 0.6).toFixed(2) };
+    m.tgate = Object.assign(m.tgate, { on: Math.random() < 0.2, steps: Array.from({ length: 16 }, (_, i) => i % 4 === 0 || Math.random() < 0.55 ? 1 : 0), rate: pick(['1/16', '1/16', '1/8', '1/32']) });
+    m.vocoder = Object.assign(m.vocoder, { on: Math.random() < 0.12, carrier: pick(['melody', 'triad', 'power', 'drone']), wave: pick(['sawtooth', 'square']), dry: Math.random() < 0.5 ? -60 : -12 });
+    S.tune.retune = pick([0, 0, 5, 15, 30, 60]);
+    S.tune.fmDepth = Math.random() < 0.15 ? +rnd(0.5, 3).toFixed(1) : 0; S.tune.fmRate = +rnd(0.1, 2).toFixed(2);
+    if (Math.random() < 0.4) {
+      const opts = [['dblL', 'dblR'], ['third'], ['octDn'], ['octUp'], ['third', 'sixthDn'], ['tightL', 'tightR', 'fifth']];
+      S.voices = pick(opts).map(k => Object.assign({ id: 'v' + S.vid++, on: true, mute: false, solo: false }, V[k]));
+    }
+    S.style = 'dice';
+    syncAll(); renderStack(); renderPresets(); applyMix(); updateLevelCurve(); requestRender(); commit(); pushLiveParams();
+    status('🎲 ' + PR.summary({ tune: S.tune, mix: m, voices: S.voices }));
   }
 
   // ---------- mixer ----------
@@ -1433,6 +1603,23 @@
         S.vStart += sa / sr; label = 'Cropped the take to the range.';
       }
       S.loop = null; S.loopOn = false; $('btnLoop').classList.remove('on');
+    } else if (kind === 'swell') { reverseSwell(sa, sb); return; }
+    else if (kind === 'reverse' || kind === 'tapestop' || kind === 'stutter') {
+      y = x.slice(); const L = sb - sa, ed = Math.min(Math.round(0.004 * sr), L >> 2);
+      const edge = i => Math.min(1, (i + 0.5) / ed, (L - i - 0.5) / ed);
+      if (kind === 'reverse') for (let i = 0; i < L; i++) y[sa + i] = x[sb - 1 - i] * edge(i);
+      else if (kind === 'tapestop') {
+        // the tape slows from full speed to a stop across the range: read position = i - i²/2L, pitch falls with it
+        for (let i = 0; i < L; i++) { const p = sa + i - i * i / (2 * L), k = Math.floor(p), f = p - k; y[sa + i] = (x[k] * (1 - f) + x[k + 1] * f) * Math.min(1, (L - i) / (0.04 * L)); }
+      } else {
+        // repeat the first 1/16 of the range; the last quarter rolls twice as fast
+        let sl = Math.round(spb() / 4 * sr); if (sl * 2 > L) sl = Math.max(64, L >> 2);
+        const fe = Math.min(Math.round(0.003 * sr), sl >> 3);
+        for (let i = 0; i < L; i++) { const len = i > L * 0.75 ? sl >> 1 : sl, j = i % len; y[sa + i] = x[sa + j] * Math.min(1, (j + 0.5) / fe, (len - j - 0.5) / fe); }
+      }
+      kept = S.notes.filter(n => n.e <= fa || n.s >= fb).map(cp);
+      if (kind === 'tapestop') offAfterEdit = [fa, fb];
+      label = { reverse: 'Reversed the range.', tapestop: 'Tape stop. The slowdown is left untuned on purpose.', stutter: 'Stuttered in 1/16s.' }[kind];
     } else {
       y = x.slice(); const L = sb - sa, ed = Math.min(Math.round(0.005 * sr), L >> 1);
       const env = i => Math.min(1, (i + 0.5) / ed, (L - i - 0.5) / ed);       // 5 ms edges so nothing clicks
@@ -1449,6 +1636,35 @@
     }
     loadVocal(y, sr, S.vocal.name, kept, 'edit');
     status(label + ' Undo with Ctrl+Z.');
+  }
+
+  /* reverse-reverb swell: the start of the range is reversed, sent through a long hall, reversed back
+     and laid in so the reverb rises INTO the first word (the classic ghostly lead-in). */
+  async function reverseSwell(sa, sb) {
+    const x = S.vocal.x, sr = S.vocal.sr, hop = S.an.hop;
+    const segN = Math.min(Math.round(0.9 * sr), sb - sa), tailN = Math.round(2.2 * sr), N = segN + tailN;
+    busy('Growing the swell…', 0.4);
+    try {
+      const off = new OfflineAudioContext(1, N, sr), conv = off.createConvolver(), ir = off.createBuffer(1, tailN, sr), d = ir.getChannelData(0);
+      let seed = 99; for (let i = 0; i < tailN; i++) { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; d[i] = (seed / 2147483648 - 1) * Math.exp(-6.9 * i / sr / 2.0); }
+      conv.buffer = ir;
+      const src = off.createBufferSource(), b = off.createBuffer(1, segN, sr), seg = b.getChannelData(0);
+      for (let i = 0; i < segN; i++) seg[i] = x[sa + segN - 1 - i];
+      src.buffer = b; src.connect(conv); conv.connect(off.destination); src.start();
+      const r = (await off.startRendering()).getChannelData(0);
+      let pk = 0, pk0 = 0; for (let i = 0; i < N; i++) pk = Math.max(pk, Math.abs(r[i])); for (let i = 0; i < segN; i++) pk0 = Math.max(pk0, Math.abs(seg[i]));
+      const g = pk > 0 ? 0.7 * pk0 / pk : 0;
+      const grow = Math.max(0, Math.ceil((tailN - sa) / hop) * hop), start = sa + grow - tailN;
+      const y = new Float32Array(x.length + grow); y.set(x, grow);
+      // reversed wet: index j lines up with original sample start + j; keep only what comes before the word
+      for (let j = 0; j < tailN; j++) { const w = j / tailN; y[start + j] += r[N - 1 - j] * g * w * w; }
+      const fs = grow / hop, kept = S.notes.map(n => Object.assign({}, n, { s: n.s + fs, e: n.e + fs }));
+      if (grow) { S.vStart = Math.max(0, S.vStart - grow / sr); S.loop = null; S.loopOn = false; }
+      offAfterEdit = [start / hop, (sa + grow) / hop];
+      busy(null);
+      loadVocal(y, sr, S.vocal.name, kept, 'edit');
+      status('Swell added before the range. Undo with Ctrl+Z.');
+    } catch (err) { busy(null); console.error(err); status('Could not make the swell: ' + err.message); }
   }
 
   // ---------- wiring ----------
@@ -1534,7 +1750,7 @@
   document.addEventListener('click', () => closeMenus());
   function syncEditMenu() {
     const hasRange = !!(S.vocal && S.loop);
-    $('popEdit').querySelectorAll('[data-e]').forEach(b => { const k = b.dataset.e; b.disabled = ['cut', 'silence', 'crop', 'fadein', 'fadeout', 'up', 'down'].includes(k) ? !hasRange : k === 'undo' ? !S.undo.length : k === 'redo' ? !S.redo.length : !S.an; });
+    $('popEdit').querySelectorAll('[data-e]').forEach(b => { const k = b.dataset.e; b.disabled = ['cut', 'silence', 'crop', 'fadein', 'fadeout', 'up', 'down', 'reverse', 'tapestop', 'stutter', 'swell'].includes(k) ? !hasRange : k === 'undo' ? !S.undo.length : k === 'redo' ? !S.redo.length : !S.an; });
   }
   $('popFile').addEventListener('click', e => {
     const k = e.target.closest('button') && e.target.closest('button').dataset.f; if (!k) return;
@@ -1609,7 +1825,7 @@
   window.addEventListener('beforeunload', () => { if (S.last) put('state', S.last); });
 
   applyPreset('pop', null, true);
-  buildTune(); buildMix(); renderStack(); renderPresets(); renderNotePanel(); syncAll(); showTime();
+  buildTune(); buildMix(); buildLab(); renderStack(); renderPresets(); renderNotePanel(); syncAll(); showTime();
   editor.resize();
   restoreSession();
 })();

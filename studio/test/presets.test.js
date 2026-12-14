@@ -7,7 +7,7 @@ const ok = (name, cond, info) => { if (!cond) { console.log('FAIL ' + name + (in
 
 // ranges of the controls in the UI (app.js); a preset outside them could not be reproduced by hand
 const R = {
-  tune: { retune: [0, 400], humanize: [0, 1], amount: [0, 1], flex: [0, 1], glide: [0, 250], vibrato: [0, 2], vibDepth: [0, 100], vibRate: [3, 8], vibDelay: [0, 1000], transpose: [-12, 12], formant: [-6, 6], ref: [-50, 50] },
+  tune: { retune: [0, 400], humanize: [0, 1], amount: [0, 1], flex: [0, 1], glide: [0, 250], vibrato: [0, 2], vibDepth: [0, 100], vibRate: [3, 8], vibDelay: [0, 1000], transpose: [-12, 12], formant: [-6, 6], ref: [-50, 50], fmDepth: [0, 4], fmRate: [0.05, 8] },
   mix: {
     hpf: { freq: [40, 250] }, deess: { thresh: [-50, -10], freq: [3500, 9000] },
     eq: { lowG: [-9, 9], mudG: [-9, 6], presG: [-6, 9], presF: [1500, 7000], airG: [-9, 9] },
@@ -15,7 +15,9 @@ const R = {
     sat: { drive: [0, 1], mode: ['tape', 'tube', 'fuzz', 'crush'] }, filter: { lo: [20, 1500], hi: [300, 20000], res: [0, 12] }, width: { amt: [0, 1] },
     delay: { time: [40, 1200], fb: [0, 0.85], tone: [600, 12000], level: [-40, 0], duck: [0, 1], sync: ['off', '1/4', '1/8', '1/8d', '1/16'] },
     reverb: { decay: [0.3, 6], pre: [0, 120], tone: [1500, 14000], level: [-40, 0], duck: [0, 1], type: ['room', 'plate', 'hall'] },
-    gate: { thresh: [-70, -20], range: [6, 60] }, rider: { amt: [0, 1] }
+    gate: { thresh: [-70, -20], range: [6, 60] }, rider: { amt: [0, 1] },
+    vocoder: { carrier: ['melody', 'triad', 'power', 'drone'], wave: ['sawtooth', 'square', 'triangle'], oct: [-2, 1], level: [-24, 12], dry: [-60, 0], sib: [-40, 0] },
+    tgate: { rate: ['1/8', '1/16', '1/32'], depth: [0, 1], smooth: [1, 40] }
   },
   voice: { amount: [-12, 12], cents: [-30, 30], formant: [-4, 4], level: [-30, 3], pan: [-1, 1], delay: [0, 60] }
 };
