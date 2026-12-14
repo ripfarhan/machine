@@ -38,7 +38,7 @@ select{background:var(--panel2);border:1px solid var(--line2);padding:6px 6px;bo
 .meter i{display:block;height:5px;background:linear-gradient(90deg,var(--lime) 0 70%,var(--amber) 70% 90%,var(--rec) 90%);background-size:70px 100%;width:0;transition:width .05s linear}
 .meter.wide{width:160px}.meter.wide i{background-size:160px 100%;height:8px}
 .menu{position:relative}
-.pop{position:absolute;right:0;top:calc(100% + 4px);background:var(--panel2);border:1px solid var(--line2);display:flex;flex-direction:column;min-width:260px;z-index:20;box-shadow:0 12px 30px rgba(0,0,0,.5);border-radius:3px}
+.pop{position:absolute;right:0;top:calc(100% + 4px);max-height:calc(100vh - 80px);overflow-y:auto;background:var(--panel2);border:1px solid var(--line2);display:flex;flex-direction:column;min-width:260px;z-index:20;box-shadow:0 12px 30px rgba(0,0,0,.5);border-radius:3px}
 .pop button{background:none;border:0;text-align:left;padding:10px 12px;cursor:pointer}
 .pop button:hover{background:var(--panel3)}
 
@@ -106,6 +106,17 @@ input[type=range]:hover::-webkit-slider-thumb{background:var(--hot)}
 .ctl .rowb{flex-wrap:nowrap;gap:4px}
 .ctl .btn.icon{min-width:26px;padding:3px 0}
 
+/* record button: the one thing you should never have to look for */
+.recwrap{display:flex;align-items:stretch}
+.btn.recbig{background:var(--rec);border-color:var(--rec);color:#fff;font-weight:800;letter-spacing:.06em;padding:6px 14px;border-radius:3px 0 0 3px}
+.btn.recbig:hover{background:#ff6a5c;border-color:#ff6a5c}
+.btn.recbig.on{animation:recpulse 1s steps(2) infinite}
+@keyframes recpulse{50%{background:#7a1d15;border-color:#7a1d15}}
+.empty .btn.recbig{border-radius:3px;padding:8px 16px}
+.btn.recset{border-radius:0 3px 3px 0;border-left:1px solid #b9352a;background:var(--rec);border-color:var(--rec);color:#fff;padding:6px 7px}
+#selScale{max-width:118px}
+.tempo .num{width:56px}
+@media (max-width:1420px){#btnUndo,#btnRedo,.bar .meter{display:none}.brand span{display:none}}
 /* menus */
 .pop.left{left:0;right:auto}
 .pop hr{border:0;border-top:1px solid var(--line2);margin:4px 0;width:100%}
@@ -118,7 +129,7 @@ input[type=range]:hover::-webkit-slider-thumb{background:var(--hot)}
 .tempo .num{width:62px}
 .btn.icon.rec{color:var(--rec);font-size:15px}
 .btn.icon.rec.on{background:var(--rec);border-color:var(--rec);color:#fff}
-.preset .prname{min-width:150px;max-width:210px;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.preset .prname{min-width:120px;max-width:190px;overflow:hidden;text-overflow:ellipsis;text-align:left}
 /* record setup */
 .pop.recset{left:0;right:auto;min-width:300px;padding:10px 12px;gap:8px}
 .pop.recset h4{margin:4px 0 0;font:600 10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}

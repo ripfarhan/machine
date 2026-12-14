@@ -1352,6 +1352,11 @@
   }
   function pushLiveParams() { for (const m of [rec && rec.mon, live && live.mon]) if (m && m.tuner) m.tuner.port.postMessage(liveParams()); }
 
+  function micProblem(err) {
+    const framed = window.self !== window.top, blocked = !navigator.mediaDevices || err.name === 'NotAllowedError' || err.name === 'SecurityError' || err.name === 'TypeError';
+    if (framed && blocked) { $('micHelp').hidden = false; status('This preview window cannot use your microphone.'); return; }
+    status(err.name === 'NotAllowedError' ? 'Microphone access was blocked. Allow it in the browser address bar (the 🎤 / lock icon) and press REC again.' : err.name === 'NotFoundError' ? 'No microphone found — plug one in and press REC again.' : 'Could not start recording: ' + err.message);
+  }
   async function startRec() {
     if (rec) return;
     if (live) stopLive();
@@ -1381,7 +1386,7 @@
       status((punch ? 'Pre-roll, then punching in ' + fmtTime(punch.a) + '–' + fmtTime(punch.b) + ' — it stops by itself. ' : (recCfg.countIn > 0 ? 'Count-in, then recording… ' : 'Recording… ') + 'Press Space or ■ to stop. ') + (S.beat || recCfg.monitor !== 'off' ? 'Wear headphones so nothing bleeds into the mic.' : ''));
     } catch (err) {
       console.error(err); if (rec) { try { rec.stream.getTracks().forEach(t => t.stop()); } catch (_) {} } rec = null; $('btnRec').classList.remove('on');
-      status(err.name === 'NotAllowedError' ? 'Microphone access was blocked. Allow it in the browser address bar and try again.' : err.name === 'NotFoundError' ? 'No microphone found.' : 'Could not start recording: ' + err.message);
+      micProblem(err);
     }
   }
   function stopRec(cancel) {
@@ -1438,7 +1443,7 @@
       $('recStop').textContent = 'Stop live mic';
       status('Live mic: you hear yourself ' + (mode === 'fx' ? 'tuned and through the vocal chain' : 'tuned') + '. Change the key, scale or retune speed while you sing. Headphones!');
       renderRecSet();
-    } catch (err) { console.error(err); live = null; status(err.name === 'NotAllowedError' ? 'Microphone access was blocked.' : 'Could not open the mic: ' + err.message); }
+    } catch (err) { console.error(err); live = null; micProblem(err); }
   }
   function stopLive() {
     if (!live) return;
@@ -1741,24 +1746,28 @@
   $('zoomIn').addEventListener('click', () => editor.zoom(1.5)); $('zoomOut').addEventListener('click', () => editor.zoom(1 / 1.5)); $('zoomFit').addEventListener('click', () => editor.fit());
 
   // menus
-  const menus = [['btnFile', 'popFile'], ['btnEdit', 'popEdit'], ['btnExport', 'popExport'], ['btnRecSet', 'popRec']];
+  const menus = [['btnMenu', 'popMenu'], ['btnExport', 'popExport'], ['btnRecSet', 'popRec']];
   const closeMenus = except => menus.forEach(([, p]) => { if (p !== except) $(p).hidden = true; });
   menus.forEach(([b, p]) => {
-    $(b).addEventListener('click', e => { e.stopPropagation(); const open = $(p).hidden; closeMenus(p); $(p).hidden = !open; if (open && p === 'popRec') renderRecSet(); if (open && p === 'popEdit') syncEditMenu(); });
+    $(b).addEventListener('click', e => { e.stopPropagation(); const open = $(p).hidden; closeMenus(p); $(p).hidden = !open; if (open && p === 'popRec') renderRecSet(); if (open && p === 'popMenu') syncEditMenu(); });
     $(p).addEventListener('click', e => { if (p === 'popRec') e.stopPropagation(); });
   });
   document.addEventListener('click', () => closeMenus());
   function syncEditMenu() {
     const hasRange = !!(S.vocal && S.loop);
-    $('popEdit').querySelectorAll('[data-e]').forEach(b => { const k = b.dataset.e; b.disabled = ['cut', 'silence', 'crop', 'fadein', 'fadeout', 'up', 'down', 'reverse', 'tapestop', 'stutter', 'swell'].includes(k) ? !hasRange : k === 'undo' ? !S.undo.length : k === 'redo' ? !S.redo.length : !S.an; });
+    $('popMenu').querySelectorAll('[data-e]').forEach(b => { const k = b.dataset.e; b.disabled = ['cut', 'silence', 'crop', 'fadein', 'fadeout', 'up', 'down', 'reverse', 'tapestop', 'stutter', 'swell'].includes(k) ? !hasRange : k === 'undo' ? !S.undo.length : k === 'redo' ? !S.redo.length : !S.an; });
   }
-  $('popFile').addEventListener('click', e => {
-    const k = e.target.closest('button') && e.target.closest('button').dataset.f; if (!k) return;
-    if (k === 'vocal') $('fileVocal').click(); else if (k === 'beat') $('fileBeat').click(); else if (k === 'demo') loadDemo();
-    else if (k === 'open') $('fileProject').click(); else if (k === 'save') saveProject(); else if (k === 'new') newSession();
-  });
-  $('popEdit').addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b || b.disabled) return; const k = b.dataset.e;
+  $('popMenu').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || b.disabled) return;
+    const f = b.dataset.f;
+    if (f) {
+      if (f === 'vocal') $('fileVocal').click(); else if (f === 'beat') $('fileBeat').click(); else if (f === 'demo') loadDemo();
+      else if (f === 'open') $('fileProject').click(); else if (f === 'save') saveProject(); else if (f === 'new') newSession();
+      else if (f === 'ab') toggleAB(); else if (f === 'help') $('help').hidden = false;
+      else if (f === 'key') { if (S.an) { detectKey(false); syncAll(); changed('scale'); commit(); status('Key set to ' + keyName() + '.'); } }
+      return;
+    }
+    const k = b.dataset.e; if (!k) return;
     if (k === 'undo') undo(); else if (k === 'redo') redo(); else if (k === 'split') splitAtPlayhead();
     else if (k === 'all') { S.notes.forEach(n => S.sel.add(n.id)); renderNotePanel(); editor.draw(); }
     else audioEdit(k);
@@ -1766,6 +1775,7 @@
   $('popExport').addEventListener('click', e => { const k = e.target.dataset.x; if (k) exportAudio(k); });
   $('btnHelp').addEventListener('click', e => { e.stopPropagation(); $('help').hidden = false; });
   $('helpClose').addEventListener('click', () => { $('help').hidden = true; });
+  $('micHelpClose').addEventListener('click', () => { $('micHelp').hidden = true; });
   $('help').addEventListener('click', e => { if (e.target.id === 'help') $('help').hidden = true; });
 
   const stage = $('stage');

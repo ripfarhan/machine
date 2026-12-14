@@ -8,19 +8,18 @@ No build step, no server, no dependencies, nothing uploaded. Open `studio/index.
 
 ## Using it
 
-1. **Load vocal** (wav, mp3, m4a, flac, ogg), **●** to record with the mic, or *Try the demo take*.
+1. **+ Vocal** (wav, mp3, m4a, flac, ogg), the red **● REC** to record with the mic, or *Try the demo take*.
 2. The key is detected (change it in the top bar, or click the piano keys in **Tune** to allow or forbid
    single notes). Pick a **preset** (59 of them, see below) — or step through them with ‹ › or `[` `]`.
 3. **Load beat** to hear the vocal in context. Its tempo and key are read too; the key guess uses both.
 4. Edit, then **Export**: full mix, vocal with effects, the dry tuned vocal, or stems (24-bit WAV).
-5. **File → Save project** (Ctrl+S) writes one `.mstudio` file with the take, the beat and every setting.
+5. **☰ → Save project** (Ctrl+S) writes one `.mstudio` file with the take, the beat and every setting.
 
 The session (take, beat, every setting and edit) is also kept in the browser and restored on reload.
 
 ### Transport
 
-⏮ start · ⏪ ⏩ one bar · ■ stop (again = back to start) · ▶ play · ● record · ▾ recording setup ·
-⟲ loop · ♩ metronome · the time display (click: minutes ↔ bars.beats) · tempo in BPM (read from the
+⏮ start · ▶ play · **● REC** · ▾ recording options · ⟲ loop · ♩ metronome (`,` `.` jump a bar)  · the time display (click: minutes ↔ bars.beats) · tempo in BPM (read from the
 beat, or typed; drives the click, the bar grid and tempo-locked echoes).
 
 ### Recording
@@ -40,7 +39,7 @@ beat, or typed; drives the click, the bar grid and tempo-locked echoes).
 
 - **VOX / BEAT lanes** under the ruler: drag either clip to slide it in time (snaps to 1/16 notes when
   **Snap** is on; Alt = free).
-- Drag on the ruler to select a range — it loops, and **Edit** works on it: delete the range (closing the
+- Drag on the ruler to select a range — it loops, and the **☰** menu works on it: delete the range (closing the
   gap), silence, crop, fade in, fade out, ±3 dB. Every audio edit is undoable.
 - **Mixer** (X): faders, pan, mute and solo for the lead, each stack voice, the vocal bus and the beat, plus
   the master, with meters.

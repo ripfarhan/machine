@@ -15,71 +15,64 @@
 
   <div class="grp">
     <div class="menu">
-      <button class="btn" id="btnFile" title="Open, save and load files">File ▾</button>
-      <div class="pop left" id="popFile" hidden>
+      <button class="btn" id="btnMenu" title="Everything else: files, project, edits, settings">☰</button>
+      <div class="pop left" id="popMenu" hidden>
         <button data-f="vocal">Load vocal…</button>
         <button data-f="beat">Load beat…</button>
         <button data-f="demo">Load the demo take</button>
-        <hr>
         <button data-f="open">Open project… <kbd>Ctrl O</kbd></button>
         <button data-f="save">Save project <kbd>Ctrl S</kbd></button>
-        <hr>
         <button data-f="new">New session (clears this one)</button>
-      </div>
-    </div>
-    <div class="menu">
-      <button class="btn" id="btnEdit" title="Undo, and edits on the selected time range">Edit ▾</button>
-      <div class="pop left" id="popEdit" hidden>
+        <hr>
         <button data-e="undo">Undo <kbd>Ctrl Z</kbd></button>
         <button data-e="redo">Redo <kbd>Ctrl ⇧ Z</kbd></button>
+        <button data-f="ab">Hear the original take <kbd>B</kbd></button>
+        <button data-f="key">Detect the key again</button>
         <hr>
-        <p class="popnote">On the selected range (drag on the ruler):</p>
+        <p class="popnote">On the range you drag on the ruler:</p>
         <button data-e="cut">Delete range (close the gap)</button>
         <button data-e="silence">Silence range</button>
         <button data-e="crop">Crop the vocal to the range</button>
-        <button data-e="fadein">Fade in over the range</button>
-        <button data-e="fadeout">Fade out over the range</button>
+        <button data-e="fadein">Fade in</button>
+        <button data-e="fadeout">Fade out</button>
         <button data-e="up">Range +3 dB</button>
         <button data-e="down">Range −3 dB</button>
-        <p class="popnote">Experimental, on the range:</p>
         <button data-e="reverse">Reverse</button>
         <button data-e="tapestop">Tape stop</button>
         <button data-e="stutter">Stutter (1/16 repeats)</button>
         <button data-e="swell">Reverse-reverb swell into the range</button>
         <hr>
-        <button data-e="split">Split note at playhead <kbd>S</kbd></button>
-        <button data-e="all">Select all notes <kbd>Ctrl A</kbd></button>
+        <button data-f="help">Keyboard shortcuts <kbd>?</kbd></button>
       </div>
     </div>
-    <button class="btn" id="btnVocal" title="Load a vocal recording (wav, mp3, m4a, flac, ogg)">Load vocal</button>
-    <button class="btn" id="btnBeat" title="Load a beat to sing over and mix against">Load beat</button>
+    <button class="btn" id="btnVocal" title="Load a vocal recording (wav, mp3, m4a, flac, ogg)">+ Vocal</button>
+    <button class="btn" id="btnBeat" title="Load a beat to sing over">+ Beat</button>
     <input type="file" id="fileVocal" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg,.aif,.aiff" hidden>
     <input type="file" id="fileBeat" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg,.aif,.aiff" hidden>
     <input type="file" id="fileProject" accept=".mstudio,application/octet-stream" hidden>
   </div>
 
   <div class="grp transport">
-    <button class="btn icon" id="btnStart" title="Back to start (Home / Enter)">⏮</button>
-    <button class="btn icon" id="btnBack" title="Back one bar (,)">⏪</button>
-    <button class="btn icon" id="btnStop" title="Stop — again to go back to the start">■</button>
+    <button class="btn icon" id="btnStart" title="Back to start (Home)">⏮</button>
     <button class="btn icon play" id="btnPlay" title="Play / pause (Space)">▶</button>
-    <button class="btn icon" id="btnFwd" title="Forward one bar (.)">⏩</button>
-    <button class="btn icon rec" id="btnRec" title="Record (Shift+R). Plays the beat while you sing — use headphones.">●</button>
-    <div class="menu">
-      <button class="btn icon sm" id="btnRecSet" title="Recording setup: input, live monitoring with auto-tune, count-in, punch-in, takes">▾</button>
-      <div class="pop recset" id="popRec" hidden></div>
+    <div class="recwrap">
+      <button class="btn recbig" id="btnRec" title="Record (Shift+R). You hear yourself auto-tuned; the beat plays while you sing — use headphones.">● REC</button>
+      <div class="menu">
+        <button class="btn recset" id="btnRecSet" title="Recording options: mic, hear yourself tuned, count-in, punch-in, takes, live mic">▾</button>
+        <div class="pop recset" id="popRec" hidden></div>
+      </div>
     </div>
-    <button class="btn icon" id="btnLoop" title="Loop the selected notes or the dragged ruler range (L)">⟲</button>
+    <button class="btn icon" id="btnLoop" title="Loop (L)">⟲</button>
     <button class="btn icon" id="btnMetro" title="Metronome click (K)">♩</button>
-    <button class="time" id="time" title="Click: switch between minutes:seconds and bars.beats">0:00.0 / 0:00.0</button>
-    <label class="tempo" title="Project tempo — read from the beat, or type it. Drives the click, the bar grid and tempo-locked echoes."><input class="num" id="tempo" type="number" min="40" max="240" step="0.1" value="120"><span>BPM</span></label>
+    <button class="time" id="time" title="Click: switch between minutes and bars">0:00.0 / 0:00.0</button>
+    <label class="tempo" title="Tempo — read from the beat, or type it"><input class="num" id="tempo" type="number" min="40" max="240" step="0.1" value="120"><span>BPM</span></label>
+    <button class="btn icon" id="btnStop" hidden>■</button><button class="btn icon" id="btnBack" hidden>⏪</button><button class="btn icon" id="btnFwd" hidden>⏩</button>
   </div>
 
   <div class="grp">
-    <label class="lbl" for="selKey">Key</label>
-    <select id="selKey" title="Root note of the song"></select>
+    <select id="selKey" title="Key of the song"></select>
     <select id="selScale" title="Scale the vocal is pulled to"></select>
-    <button class="btn sm" id="btnAutoKey" title="Detect the key again from the vocal (or from the beat if one is loaded)">Auto</button>
+    <button class="btn sm" id="btnAutoKey" hidden>Auto</button>
   </div>
 
   <div class="grp preset">
@@ -89,11 +82,9 @@
   </div>
 
   <div class="grp right">
-    <button class="btn sm" id="btnAB" title="Hear the untouched recording (B)">Original</button>
     <button class="btn icon sm" id="btnUndo" title="Undo (Ctrl+Z)">↶</button>
     <button class="btn icon sm" id="btnRedo" title="Redo (Ctrl+Shift+Z)">↷</button>
     <div class="meter" title="Output level"><i id="meterL"></i><i id="meterR"></i></div>
-    <button class="btn icon sm" id="btnHelp" title="Shortcuts (?)">?</button>
     <div class="menu">
       <button class="btn primary" id="btnExport">Export ▾</button>
       <div class="pop" id="popExport" hidden>
@@ -103,6 +94,7 @@
         <button data-x="stems">Stems: lead, each stack voice, beat (dry, separate files)</button>
       </div>
     </div>
+    <button class="btn sm" id="btnAB" hidden>Original</button><button class="btn icon sm" id="btnHelp" hidden>?</button>
   </div>
 </header>
 
@@ -122,7 +114,7 @@
       <p>It is read, the key is found, every note is pulled into tune, and a vocal chain is set up. Then tweak anything.</p>
       <div class="row">
         <button class="btn primary" id="emptyLoad">Choose a file</button>
-        <button class="btn rec" id="emptyRec">● Record</button>
+        <button class="btn recbig" id="emptyRec">● Record now</button>
         <button class="btn" id="emptyDemo" title="A synthetic singer, deliberately out of tune, to try the tools on">Try the demo take</button>
       </div>
       <p class="fine">wav · mp3 · m4a · flac · ogg &nbsp;—&nbsp; everything runs in this browser tab, nothing is uploaded.</p>
@@ -194,6 +186,15 @@
       </table>
     </div>
     <button class="btn" id="helpClose">Close</button>
+  </div>
+</div>
+
+<div class="help" id="micHelp" hidden>
+  <div class="hbox" style="max-width:520px">
+    <h2>Recording needs the full app</h2>
+    <p>This preview runs inside Claude, and Claude does not let pages use the microphone. Everything else works here.</p>
+    <p>To record, open Machine Studio itself: download the <b>machine</b> repo from GitHub (branch <b>claude/autotune-daw-dev-zgunau</b>, green Code button → Download ZIP), unzip, and double-click <b>studio/index.html</b> in Chrome or Edge. Allow the microphone when it asks, then press <b>● REC</b>.</p>
+    <button class="btn" id="micHelpClose">OK</button>
   </div>
 </div>
 
