@@ -85,7 +85,7 @@
       this.hp = new Float64Array(32); this.hi = 0; this.hc = 0; this.hK = Math.min(32, Math.round(0.15 / this.hopDt)); this.hS = Math.max(3, Math.round(0.027 / this.hopDt));
       this.tgtNote = 0; this.pendN = 0; this.corr = 0; this.shift = 0;
       this.n = 0; this.decPh = 0; this.hopPh = 0; this.sumsq = 0;
-      this._tau = 0; this._val = 1;
+      this._tau = 0.5; this._val = 0.5; this._r = 0.5; this._ea = 0.5; this._P = 0.5; this._dl = 0.5; this._lo = 0.5; this._hi = 0.5;
 
       // read-only meter state
       this.midi = 0; this.target = 0; this.level = 0;
@@ -119,12 +119,13 @@
       for (let i = 0; i < len; i++) {
         let v = input[i];
         if (!(v > -64 && v < 64)) v = v > 0 ? 64 : v < 0 ? -64 : 0;   // NaN -> 0, Inf -> clamped
+        if (this.n >= 1073741824) this.rebase();
         const n = this.n;
         x[n & M] = v; this.sumsq += v * v;
         if (++this.decPh >= this.dec) {
           this.decPh = 0;
           let s = 0; for (let k = 0; k < T; k++) s += h[k] * x[(n - k) & M];
-          this.xd[this.nd & this.MD] = s; this.nd++;
+          this.xd[this.nd & this.MD] = s; if (++this.nd >= 1073741824) this.nd -= 536870912;
         }
         if (++this.hopPh >= this.hop) { this.hopPh = 0; this.analyze(n); }
         if (this.active) while (this.outC <= n + this.pmax) this.placeGrain(n);
@@ -143,6 +144,14 @@
         output[i] = y > 4 ? 4 : y < -4 ? -4 : y;
         this.n = n + 1;
       }
+    }
+
+    // Keep absolute sample times small integers in very long sessions (every ~6 h at 48 kHz). The shift
+    // is a multiple of the ring sizes, so ring positions do not move.
+    rebase() {
+      const R = 536870912;
+      this.n -= R; this.outC -= R; this.rampStart -= R; this.lastV -= R;
+      for (let k = 0; k < 16; k++) this.mPos[k] -= R;
     }
 
     // ---- detector + control, once per hop ----
@@ -175,7 +184,7 @@
         // lag that is nearly as deep is the real period (the chosen lag is a multiple of it)
         for (let k = 4; k >= 2; k--) {
           if (tau / k < tn + 1) continue;
-          const s = this.minNear(tau / k, tn, tm);
+          const s = this.minNear(Math.max(tn, Math.floor(tau / k * 0.92)), Math.min(tm - 1, Math.ceil(tau / k * 1.08)));
           if (s > tn && cm[s] <= cm[s - 1] && cm[s] <= cm[s + 1] && cm[s] < 0.25 && cm[s] < val + 0.12) {
             this.refine(s, tm); tau = this._tau; val = this._val; break;
           }
@@ -186,13 +195,13 @@
           let alt = 0;
           const ki = Math.round(1 / r);
           if (r > 0.42 && r < 0.58) {                                   // half the previous period
-            alt = this.minNear(2 * tau, tn, tm);
+            alt = this.minNear(Math.max(tn, Math.floor(2 * tau * 0.92)), Math.min(tm - 1, Math.ceil(2 * tau * 1.08)));
             if (alt && !(val > 0.05 && cm[alt] < 0.5 * val)) alt = 0;
           } else if ((ki === 3 || ki === 4) && Math.abs(r * ki - 1) < 0.15) {   // a third / quarter: never sung in 5 ms
-            alt = this.minNear(pt, tn, tm);
+            alt = this.minNear(Math.max(tn, Math.floor(pt * 0.92)), Math.min(tm - 1, Math.ceil(pt * 1.08)));
             if (alt && cm[alt] > val + 0.05) alt = 0;
           } else if (ri >= 2 && ri <= 4 && Math.abs(r - ri) < 0.15 * ri) {   // a multiple of it
-            alt = this.minNear(pt, tn, tm);
+            alt = this.minNear(Math.max(tn, Math.floor(pt * 0.92)), Math.min(tm - 1, Math.ceil(pt * 1.08)));
             if (alt && cm[alt] > thr + 0.12) alt = 0;
           }
           if (alt) { this.refine(alt, tm); tau = this._tau; val = this._val; this.guardRun++; } else this.guardRun = 0;
@@ -206,7 +215,7 @@
           if (this.hn < 3) this.hn++;
           let d = m;
           if (this.hn === 3) { const a = hs[0], b = hs[1], c = hs[2]; d = Math.max(Math.min(a, b), Math.min(Math.max(a, b), c)); }
-          this.setPitch(d, onset);
+          this.det = d; this.setPitch(onset);
           this.voiced = true; this.unv = 0; this.lastV = n;
         }
       }
@@ -227,15 +236,15 @@
       }
       this._tau = t + off; this._val = this.cm[t];
     }
-    minNear(lag, tn, tm) {
-      const lo = Math.max(tn, Math.floor(lag * 0.92)), hi = Math.min(tm - 1, Math.ceil(lag * 1.08));
+    // deepest CMNDF lag in [lo, hi] (callers pass +-8% around a lag)
+    minNear(lo, hi) {
       let bi = 0, bv = 2;
       for (let t = lo; t <= hi; t++) if (this.cm[t] < bv) { bv = this.cm[t]; bi = t; }
       return bi;
     }
 
-    setPitch(det, onset) {
-      this.det = det;
+    setPitch(onset) {
+      const det = this.det;
       this.pdet = Math.min(this.pmax, Math.max(this.pmin, this.sr / (440 * Math.pow(2, (det - 69) / 12))));
       // Target note. Pitch history since the last note change: its mean over ~one vibrato cycle and
       // its spread (vibrato depth) make the decision vibrato-proof.
@@ -306,20 +315,20 @@
     // with the dry path. Earlier grains on the same mark fill the overlap, so the crossfade can begin at once.
     start(n) {
       // (search no later than n - 1.5P - 3, so the whole grain around the first mark is already in)
-      const P = this.pdet, S = this.outP, m0 = this.energyPeak(Math.min(n + P - this.latency, n - 1.5 * P - 3), P, 0.5, 0.5);
+      const P = this.pdet, S = this.outP, c = Math.min(n + P - this.latency, n - 1.5 * P - 3), b = Math.max(2, Math.round(P / 8));
+      const m0 = this.energyPeak(Math.round(c - 0.5 * P), Math.round(c + 0.5 * P), b, Math.max(b + 1, Math.round(0.5 * P)));
       this.mHead = 0; this.mCur = 0; this.mPos[0] = m0; this.mPer[0] = P; this.mNud[0] = 0;
       const c0 = m0 + this.latency;
       this.outC = c0 - Math.floor((P - 1) / S) * S;
       this.rampStart = c0;
       this.active = true; this.wet = 0;
     }
-    // Where a period's pulse sits: the largest box energy (+-P/8) within +-span*P of c, relative to the
-    // energy around it (+-q*P), so a note that is still swelling does not pull it to the late edge.
-    // Reads input up to c + (span + q) * P.
-    energyPeak(c, P, span, q) {
-      const x = this.x, M = this.M, b = Math.max(2, Math.round(P / 8));
-      q = Math.max(b + 1, Math.round(q * P));
-      const a0 = Math.round(c - span * P), a1 = Math.round(c + span * P);
+    // Where a period's pulse sits: the position in [a0, a1] with the largest box energy (+-b, about P/8)
+    // relative to the energy around it (+-q), so a note that is still swelling does not pull it to the
+    // late edge. Reads input up to a1 + q. (Hot-path helpers take and return integers only: a double
+    // passed to or returned from a call that is not inlined would be allocated.)
+    energyPeak(a0, a1, b, q) {
+      const x = this.x, M = this.M;
       let e = 0, E = 0;
       for (let k = a0 - b; k <= a0 + b; k++) e += x[k & M] * x[k & M];
       for (let k = a0 - q; k <= a0 + q; k++) E += x[k & M] * x[k & M];
@@ -340,35 +349,41 @@
     // Expected next period: the detector's (it leads after gaps and octave moves) or, while the two
     // agree within 20%, anything between it and the last measured period (which follows fast glides
     // the detector, averaging over ~27 ms, is still catching up with).
-    predP(li) { return this.voiced ? this.pdet : this.mPer[li]; }
-    lagLo(li) { const P = this.predP(li), q = this.mPer[li]; return Math.abs(q - P) < 0.2 * P ? Math.min(P, q) : P; }
-    lagHi(li) { const P = this.predP(li), q = this.mPer[li]; return Math.abs(q - P) < 0.2 * P ? Math.max(P, q) : P; }
-    static delta(P) { return 0.07 * P + 2; }
-    ncc(a, lag, hw, ea) {
+    // -> this._P (expected period), this._lo / this._hi (lag search range, +- this._dl)
+    lagRange(li) {
+      const P = this.voiced ? this.pdet : this.mPer[li], q = this.mPer[li], near = Math.abs(q - P) < 0.2 * P;
+      this._P = P; this._dl = 0.07 * P + 2;
+      this._lo = near ? Math.min(P, q) : P; this._hi = near ? Math.max(P, q) : P;
+    }
+    // normalised cross-correlation of x around a with x around a + lag (half width hw) -> this._r
+    ncc(a, lag, hw) {
       const x = this.x, M = this.M; let s = 0, eb = 0;
       for (let j = -hw; j <= hw; j++) { const u = x[(a + j) & M], v = x[(a + lag + j) & M]; s += u * v; eb += v * v; }
-      return s / Math.sqrt(ea * eb + 1e-20);
+      this._r = s / Math.sqrt(this._ea * eb + 1e-20);
     }
     // next mark: one period after the last, refined by normalised cross-correlation with the last period
     genMark() {
-      const x = this.x, M = this.M, li = this.mHead & 15, mL = this.mPos[li], P = this.predP(li);
-      const dl = LiveTuneCore.delta(P), a = Math.round(mL), hw = Math.max(4, Math.round(P * 0.5));
+      const x = this.x, M = this.M, li = this.mHead & 15, mL = this.mPos[li];
+      this.lagRange(li);
+      const P = this._P, dl = this._dl, a = Math.round(mL), hw = Math.max(4, Math.round(P * 0.5));
       let lag = P;
       let ea = 0; for (let j = -hw; j <= hw; j++) { const u = x[(a + j) & M]; ea += u * u; }
+      this._ea = ea;
       if (ea > 1e-9) {
-        const lo = Math.max(this.pmin, Math.floor(this.lagLo(li) - dl)), hi = Math.min(this.pmax, Math.ceil(this.lagHi(li) + dl));
+        const lo = Math.max(this.pmin, Math.floor(this._lo - dl)), hi = Math.min(this.pmax, Math.ceil(this._hi + dl));
         const step = Math.max(1, Math.floor(P / 120));
         let best = -2, bl = Math.round(P);
-        for (let L = lo; L <= hi; L += step) { const r = this.ncc(a, L, hw, ea); if (r > best) { best = r; bl = L; } }
+        for (let L = lo; L <= hi; L += step) { this.ncc(a, L, hw); if (this._r > best) { best = this._r; bl = L; } }
         if (step > 1) {
           const c = bl;
           for (let L = Math.max(lo, c - step + 1); L <= Math.min(hi, c + step - 1); L++) {
             if (L === c) continue;
-            const r = this.ncc(a, L, hw, ea); if (r > best) { best = r; bl = L; }
+            this.ncc(a, L, hw); if (this._r > best) { best = this._r; bl = L; }
           }
         }
         if (best > 0.5) {
-          const ra = this.ncc(a, bl - 1, hw, ea), rc = this.ncc(a, bl + 1, hw, ea), den = ra - 2 * best + rc;
+          this.ncc(a, bl - 1, hw); const ra = this._r;
+          this.ncc(a, bl + 1, hw); const rc = this._r, den = ra - 2 * best + rc;
           lag = bl + (den < -1e-12 ? Math.max(-0.5, Math.min(0.5, 0.5 * (ra - rc) / den)) : 0);
         }
       }
@@ -377,7 +392,8 @@
       // amount, so the output pulse train (the pitch) is untouched and only the window re-centres.
       let pos = mL + lag, nud = 0;
       if (ea > 1e-9) {
-        const d = this.energyPeak(pos, lag, 0.25, 0.375) - pos;     // (read budget: pos + 0.66 P)
+        const b = Math.max(2, Math.round(lag / 8));        // search +-P/4, normalise over +-3P/8: reads to pos + 0.63 P
+        const d = this.energyPeak(Math.round(pos - 0.25 * lag), Math.round(pos + 0.25 * lag), b, Math.max(b + 1, Math.round(0.375 * lag))) - pos;
         if (Math.abs(d) > 0.1 * lag) nud = Math.max(-0.06 * lag, Math.min(0.06 * lag, 0.3 * d));
       }
       const ni = (++this.mHead) & 15;
@@ -388,8 +404,9 @@
     placeGrain(n) {
       const x = this.x, acc = this.acc, M = this.M, t = this.outC - this.latency + 1;
       for (let g = 0; g < 8; g++) {                       // make sure the mark after t is known
-        const li = this.mHead & 15, P = this.predP(li);
-        if (this.mPos[li] + this.lagLo(li) - LiveTuneCore.delta(P) > t) break;
+        const li = this.mHead & 15;
+        this.lagRange(li);
+        if (this.mPos[li] + this._lo - this._dl > t) break;
         this.genMark();
       }
       let c = this.outC;
